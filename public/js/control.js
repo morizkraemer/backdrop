@@ -1199,7 +1199,7 @@ cueList.addEventListener('dragend', () => {
 
 // Touch reordering: native drag and drop doesn't work with fingers, so the
 // grip handle drives a pointer-based drag on phones and tablets.
-let touchDrag = null; // { cueId, pointerId, target: { id, after } | null, y, scroller }
+let touchDrag = null; // { cueId, pointerId, target: { id, after } | null, y, moved, scroller, raf }
 let suppressCueClick = false;
 
 function scrollParent(el) {
@@ -1231,14 +1231,15 @@ function updateTouchDrop() {
 
 function autoScrollTouchDrag() {
   if (!touchDrag) return;
-  const { scroller, y } = touchDrag;
+  const { scroller, y, moved } = touchDrag;
   const box = scroller === document.scrollingElement
     ? { top: 0, bottom: window.innerHeight }
     : scroller.getBoundingClientRect();
   const EDGE = 60;
+  // Only once the finger has moved, so touching a row near the edge doesn't scroll by itself
   let dy = 0;
-  if (y < box.top + EDGE) dy = -Math.ceil((box.top + EDGE - y) / 4);
-  else if (y > box.bottom - EDGE) dy = Math.ceil((y - (box.bottom - EDGE)) / 4);
+  if (moved && y < box.top + EDGE) dy = -Math.ceil((box.top + EDGE - y) / 4);
+  else if (moved && y > box.bottom - EDGE) dy = Math.ceil((y - (box.bottom - EDGE)) / 4);
   if (dy) {
     scroller.scrollTop += dy;
     updateTouchDrop();
@@ -1267,7 +1268,7 @@ cueList.addEventListener('pointerdown', (e) => {
   if (!handle || e.pointerType === 'mouse' || touchDrag) return;
   e.preventDefault();
   const row = handle.closest('.cue-row');
-  touchDrag = { cueId: row.dataset.cueId, pointerId: e.pointerId, target: null, y: e.clientY, scroller: scrollParent(cueList) };
+  touchDrag = { cueId: row.dataset.cueId, pointerId: e.pointerId, target: null, y: e.clientY, moved: false, scroller: scrollParent(cueList) };
   row.classList.add('dragging');
   document.body.classList.add('cue-touch-dragging');
   navigator.vibrate?.(10);
@@ -1276,6 +1277,7 @@ cueList.addEventListener('pointerdown', (e) => {
 document.addEventListener('pointermove', (e) => {
   if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
   e.preventDefault();
+  touchDrag.moved = true;
   touchDrag.y = e.clientY;
   updateTouchDrop();
 }, { passive: false });
