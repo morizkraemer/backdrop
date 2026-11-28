@@ -1506,6 +1506,17 @@ button.crumb:hover {
   display: flex;
 }
 
+.cue-row .handle {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+body.cue-touch-dragging {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .cue-row .handle svg {
   width: 14px;
   height: 14px;
@@ -2151,11 +2162,25 @@ button.crumb:hover {
   .cue-row {
     height: 60px;
     gap: 10px;
-    padding: 0 4px 0 12px;
+    padding: 0 4px 0 0;
     border-radius: 10px;
   }
 
-  .cue-row .handle,
+  /* Full-height grip on the left: touch and drag it to reorder */
+  .cue-row .handle {
+    align-self: stretch;
+    width: 32px;
+    margin-right: -6px;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .cue-row .handle svg {
+    width: 16px;
+    height: 16px;
+  }
+
   .cue-row .cue-mode,
   .cue-row .cue-end {
     display: none;

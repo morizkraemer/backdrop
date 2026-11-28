@@ -1167,6 +1167,7 @@ let lastCueClick = { id: null, at: 0 };
 cueList.addEventListener('click', (e) => {
   const row = e.target.closest('.cue-row');
   if (!row) return;
+  if (suppressCueClick) return;
   const cueId = row.dataset.cueId;
   const isDouble = !e.target.closest('button')
     && lastCueClick.id === cueId
@@ -1194,6 +1195,98 @@ cueList.addEventListener('dragend', () => {
   draggingCueId = null;
   clearDropMarks();
   cueList.querySelectorAll('.dragging').forEach((r) => r.classList.remove('dragging'));
+});
+
+// Touch reordering: native drag and drop doesn't work with fingers, so the
+// grip handle drives a pointer-based drag on phones and tablets.
+let touchDrag = null; // { cueId, pointerId, target: { id, after } | null, y, scroller }
+let suppressCueClick = false;
+
+function scrollParent(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement;
+}
+
+function cueRowById(id) {
+  return cueList.querySelector(`.cue-row[data-cue-id="${CSS.escape(id)}"]`);
+}
+
+function updateTouchDrop() {
+  const { cueId, y } = touchDrag;
+  clearDropMarks();
+  cueRowById(cueId)?.classList.add('dragging');
+  const rows = [...cueList.querySelectorAll('.cue-row')];
+  if (!rows.length) return;
+  // Nearest gap to the finger, so dropping above the first or below the last row works too
+  const row = rows.find((r) => y < r.getBoundingClientRect().bottom) ?? rows[rows.length - 1];
+  const r = row.getBoundingClientRect();
+  const after = y > r.top + r.height / 2;
+  if (row.dataset.cueId === cueId) { touchDrag.target = null; return; }
+  touchDrag.target = { id: row.dataset.cueId, after };
+  row.classList.add(after ? 'drop-after' : 'drop-before');
+}
+
+function autoScrollTouchDrag() {
+  if (!touchDrag) return;
+  const { scroller, y } = touchDrag;
+  const box = scroller === document.scrollingElement
+    ? { top: 0, bottom: window.innerHeight }
+    : scroller.getBoundingClientRect();
+  const EDGE = 60;
+  let dy = 0;
+  if (y < box.top + EDGE) dy = -Math.ceil((box.top + EDGE - y) / 4);
+  else if (y > box.bottom - EDGE) dy = Math.ceil((y - (box.bottom - EDGE)) / 4);
+  if (dy) {
+    scroller.scrollTop += dy;
+    updateTouchDrop();
+  }
+  touchDrag.raf = requestAnimationFrame(autoScrollTouchDrag);
+}
+
+function endTouchDrag(commit) {
+  if (!touchDrag) return;
+  cancelAnimationFrame(touchDrag.raf);
+  const { cueId, target } = touchDrag;
+  touchDrag = null;
+  clearDropMarks();
+  cueList.querySelectorAll('.dragging').forEach((r) => r.classList.remove('dragging'));
+  document.body.classList.remove('cue-touch-dragging');
+  if (commit && target) reorderCue(cueId, target.id, target.after);
+}
+
+// Stops the browser from scrolling or starting a native drag from the handle
+cueList.addEventListener('touchstart', (e) => {
+  if (e.target.closest('.cue-row .handle')) e.preventDefault();
+}, { passive: false });
+
+cueList.addEventListener('pointerdown', (e) => {
+  const handle = e.target.closest('.cue-row .handle');
+  if (!handle || e.pointerType === 'mouse' || touchDrag) return;
+  e.preventDefault();
+  const row = handle.closest('.cue-row');
+  touchDrag = { cueId: row.dataset.cueId, pointerId: e.pointerId, target: null, y: e.clientY, scroller: scrollParent(cueList) };
+  row.classList.add('dragging');
+  document.body.classList.add('cue-touch-dragging');
+  navigator.vibrate?.(10);
+  touchDrag.raf = requestAnimationFrame(autoScrollTouchDrag);
+});
+document.addEventListener('pointermove', (e) => {
+  if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
+  e.preventDefault();
+  touchDrag.y = e.clientY;
+  updateTouchDrop();
+}, { passive: false });
+document.addEventListener('pointerup', (e) => {
+  if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
+  suppressCueClick = true;
+  setTimeout(() => { suppressCueClick = false; }, 400);
+  endTouchDrag(true);
+});
+document.addEventListener('pointercancel', (e) => {
+  if (touchDrag && e.pointerId === touchDrag.pointerId) endTouchDrag(false);
 });
 
 highlightsStrip.addEventListener('click', (e) => {
