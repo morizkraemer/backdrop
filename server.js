@@ -536,7 +536,15 @@ app.put('/api/wall', (req, res) => {
   res.json({ wallMode: wallMode() });
 });
 app.get(/^\/uploads\/.+/, (req, res) => {
-  const requested = req.path.replace(/^\/uploads\/?/, '') || '';
+  // req.path keeps percent-encoding, so decode it before hitting the disk —
+  // otherwise a filename with a space (or #, etc.) is looked up with a literal
+  // "%20" and 404s, which breaks its preview in the control UI.
+  let requested;
+  try {
+    requested = decodeURIComponent(req.path.replace(/^\/uploads\/?/, '') || '');
+  } catch {
+    return res.status(400).send('Bad request');
+  }
   const filePath = path.join(config.uploadsDir, requested);
   const resolved = path.resolve(filePath);
   const uploadsResolved = path.resolve(config.uploadsDir);
