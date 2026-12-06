@@ -303,7 +303,10 @@ class MpvController extends EventEmitter {
   setFlash(level, colour = 'FFFFFF') {
     if (level <= 0) return this._command('osd-overlay', [2, 'none', '']);
     const alpha = Math.round((1 - Math.min(level, 1)) * 255).toString(16).padStart(2, '0').toUpperCase();
-    const box = `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${colour}&\\1a&H${alpha}&\\p1}m -5000 -5000 l 10000 -5000 10000 10000 -5000 10000`;
+    // Only as big as the screen (720 high, up to 4:1 wide at res_x 0): an oversized
+    // shape makes libass rasterise millions of pixels per flash, which made the
+    // strobe uneven
+    const box = `{\\an7\\pos(0,0)\\bord0\\shad0\\blur0\\1c&H${colour}&\\1a&H${alpha}&\\p1}m 0 0 l 2880 0 2880 720 0 720`;
     return this._command('osd-overlay', [2, 'ass-events', box, 0, 720, 0]);
   }
 
