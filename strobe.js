@@ -11,9 +11,8 @@
  */
 const DMX_FUNCTIONS = ['flash', 'flash_rate', 'black', 'black_rate'];
 
-// mpv only shows an OSD change with the next frame it draws (every 33-40 ms with
-// 25-30 fps cues), so each flash lasts long enough to never get lost
-const MIN_ON_MS = 70;
+// Flashes last 3-4 frames of the 60 Hz wall, so mpv never drops one
+const FRAME_MS = 1000 / 60;
 const MAX_HZ = 12;
 
 function createStrobe({ mpv, isBlack }) {
@@ -41,8 +40,9 @@ function createStrobe({ mpv, isBlack }) {
     const white = values.flash > 0;
     if (!white && !(values.black > 0)) return stop();
     const rate = white ? values.flash_rate : values.black_rate;
-    const next = 1000 / (1 + (rate / 255) * (MAX_HZ - 1));
-    const on = Math.min(Math.max(MIN_ON_MS, next / 2), 120, next - 40);
+    // Whole 60 Hz frames, so every flash lands on the same number of frames
+    const next = Math.round(1000 / (1 + (rate / 255) * (MAX_HZ - 1)) / FRAME_MS) * FRAME_MS;
+    const on = Math.round(Math.min(next / 2, 4 * FRAME_MS) / FRAME_MS) * FRAME_MS;
     if (!isBlack()) {
       show(white ? values.flash / 255 : values.black / 255, white ? 'FFFFFF' : '000000');
       clearTimeout(offTimer);
