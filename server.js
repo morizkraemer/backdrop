@@ -15,6 +15,7 @@ const { listenArtNet } = require('./artnet');
 const { createRemoteUpload } = require('./remote-upload');
 const { createVisualsLab } = require('./visuals-lab');
 const { createGrid, DMX_FUNCTIONS: gridDmxFunctions } = require('./grid');
+const { createStrobe, DMX_FUNCTIONS: strobeDmxFunctions } = require('./strobe');
 const visuals = require('./visuals');
 const { createHighlights } = require('./highlights');
 
@@ -97,7 +98,10 @@ const DMX_FIXTURES = {
   control: ['go', 'back', 'brightness', 'blackout'],
   visuals: lab.DMX_FUNCTIONS,
   grid: gridDmxFunctions,
+  strobe: strobeDmxFunctions,
 };
+// White and stutter strobe over the wall (strobe.js); not while blacked out
+const strobe = createStrobe({ mpv, isBlack: () => blackTarget === 1 || black > 0.5 });
 const DMX_FUNCTIONS = Object.values(DMX_FIXTURES).flat();
 let dmx = {
   configured: config.dmxUniverse !== null,
@@ -1342,10 +1346,16 @@ function getDmxConfig() {
   // A fixture with nothing saved follows right after the one before it (the first
   // from DMX_ADDRESS); single unsaved channels take their place in that layout
   let next = a;
-  for (const fns of Object.values(DMX_FIXTURES)) {
+  for (const [name, fns] of Object.entries(DMX_FIXTURES)) {
     const placed = fns.some((fn) => saved[fn] !== undefined);
+    // The Strobe fixture came last and the channels after the Grid are patched to
+    // other fixtures, so it starts at its own default (DMX_STROBE_ADDRESS)
+    if (name === 'strobe') {
+      const i = fns.findIndex((fn) => saved[fn]);
+      next = i >= 0 ? Math.max(1, saved[fns[i]] - i) : config.dmxStrobeAddress;
+    }
     const start = placed ? next : Math.min(next, 513 - fns.length);
-    fns.forEach((fn, i) => { channels[fn] = saved[fn] ?? Math.min(512, start + i); });
+    fns.forEach((fn, i) => { channels[fn] = saved[fn] ?? (start ? Math.min(512, start + i) : 0); });
     next = (channels[fns[fns.length - 1]] || start + fns.length - 1) + 1;
   }
   // Each fixture's start address while its channels sit there in order, else null
@@ -1400,6 +1410,7 @@ function handleDmxValues(values) {
   }
   lab.applyDmx(values, prev);
   grid.applyDmx(values);
+  strobe.applyDmx(values);
 }
 
 // Art-Net or the virtual desk going quiet puts the fixture back to neutral
@@ -1409,6 +1420,7 @@ setInterval(() => {
     dmxLast = null;
     lab.resetDmx();
     grid.resetDmx();
+    strobe.resetDmx();
   }
 }, 1000);
 
@@ -1467,6 +1479,7 @@ app.put('/api/dmx', (req, res) => {
   dmxLast = null;
   lab.resetDmx();
   grid.resetDmx();
+  strobe.resetDmx();
   dmx = { ...dmx, receiving: false, values: null };
   broadcastState();
   res.json(getDmxConfig());

@@ -501,7 +501,8 @@
     const at = (f) => (f?.start ? `: channels ${f.start}-${f.start + f.size - 1}` : '');
     // Their pages are the wall's tabs, so opening one would switch the wall: no links
     $('hdrDmxFixture').textContent = `Visuals fixture${at(d.fixtures?.visuals)} and Grid fixture${at(d.fixtures?.grid)}, `
-      + 'set up on the Visuals and Grid tabs.';
+      + 'set up on the Visuals and Grid tabs.'
+      + (d.fixtures?.strobe?.start ? ` Strobe${at(d.fixtures.strobe)} (white, rate, stutter, rate).` : '');
     const ctl = d.fixtures?.control;
     const startInput = $('hdrDmxStart');
     if (document.activeElement !== startInput) startInput.value = ctl?.start || '';

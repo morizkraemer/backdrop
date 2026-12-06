@@ -46,6 +46,19 @@ The Grid used to be 12×4 (52 channels). A saved Grid start address stays where 
 
 The Grid page has its own **Virtual desk**: shape, colour, and click cells on and off.
 
+### Strobe fixture (4 channels)
+
+White flashes over whatever the wall shows (cues, visuals, grid), as an OSD layer in mpv. Not while the wall is blacked out. Starts at channel 498 (`DMX_STROBE_ADDRESS`, 0 = unused); there is no dot2 file yet, patch four generic dimmers.
+
+| Ch | Function | Values |
+|----|----------|--------|
+| 1 | White strobe | intensity, 0 = off |
+| 2 | White strobe rate | 0-255 = 1-25 flashes a second |
+| 3 | Stutter strobe | intensity, 0 = off: irregular flashes and short bursts |
+| 4 | Stutter rate | 0-255 = calm to busy |
+
+When both are up, the white strobe wins.
+
 ### dot2 fixture types
 
 The Visuals lab has **Download Visuals fixture** (`/api/visuals/dot2.xml`) and **Download Control fixture** (`/api/visuals/dot2-control.xml`), the Grid page **Download Grid fixture** (`/api/grid/dot2.xml`): one MA fixture type (grandMA2 XML) each, with every visual named on the Visuals fixture's select channel and the Grid's cells as 16 subfixtures (Grid.1-16). Download the Visuals one again after adding visuals, so the names stay current.
