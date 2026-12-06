@@ -54,7 +54,7 @@ A white strobe and a black strobe over whatever the wall shows (cues, visuals, g
 |----|----------|--------|
 | 1 | White strobe | intensity, 0 = off |
 | 2 | White strobe rate | 0-255 = 1-12 flashes a second |
-| 3 | Black strobe | intensity, 0 = off: the wall cuts to black |
+| 3 | Black strobe | intensity, 0 = off: the wall goes black and the picture only flashes through for 3 frames a beat |
 | 4 | Black strobe rate | 0-255 = 1-12 cuts a second |
 
 When both are up, the white strobe wins.
