@@ -298,13 +298,15 @@ class MpvController extends EventEmitter {
     return this._command('osd-overlay', [1, 'ass-events', box, 0, 720, 0]);
   }
 
-  // White flash over everything mpv draws (strobe.js), its own OSD layer:
-  // level 0 (gone) to 1 (full white)
-  setFlash(level) {
-    if (level <= 0) return this._command('osd-overlay', [2, 'none', '']);
+  // Strobe flash over everything mpv draws (strobe.js), white or black, each its
+  // own OSD layer: level 0 (gone) to 1 (fully covered)
+  setFlash(level, colour = 'white') {
+    const id = colour === 'black' ? 3 : 2;
+    if (level <= 0) return this._command('osd-overlay', [id, 'none', '']);
     const alpha = Math.round((1 - Math.min(level, 1)) * 255).toString(16).padStart(2, '0').toUpperCase();
-    const box = `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HFFFFFF&\\1a&H${alpha}&\\p1}m -5000 -5000 l 10000 -5000 10000 10000 -5000 10000`;
-    return this._command('osd-overlay', [2, 'ass-events', box, 0, 720, 0]);
+    const c = colour === 'black' ? '000000' : 'FFFFFF';
+    const box = `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${c}&\\1a&H${alpha}&\\p1}m -5000 -5000 l 10000 -5000 10000 10000 -5000 10000`;
+    return this._command('osd-overlay', [id, 'ass-events', box, 0, 720, 0]);
   }
 
   stop() {

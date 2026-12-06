@@ -3,69 +3,75 @@
  * channels, one function each, so the desk can patch them as generic dimmers:
  *   flash        white strobe intensity (0 = off)
  *   flash_rate   white strobe speed, 1-25 flashes a second
- *   stutter      stutter strobe intensity (0 = off): irregular flashes and bursts
- *   stutter_rate how busy the stutter is
- * The flash is a white OSD layer in mpv, so it plays over whatever the wall shows
- * (cues, visuals, grid). It never flashes while the wall is blacked out.
+ *   stutter      black strobe intensity (0 = off)
+ *   stutter_rate black strobe speed, 1-25 flashes a second
+ * Each strobe is its own OSD layer in mpv, so it plays over whatever the wall
+ * shows (cues, visuals, grid). Neither flashes while the wall is blacked out.
  */
 const DMX_FUNCTIONS = ['flash', 'flash_rate', 'stutter', 'stutter_rate'];
 
-const FLASH_MS = 30; // ~2 frames at 60 Hz
+const FRAME_MS = 1000 / 60;
 const hz = (v) => 1 + (v / 255) * 24; // 1-25 Hz
 
-function createStrobe({ mpv, isBlack }) {
-  let values = { flash: 0, flash_rate: 0, stutter: 0, stutter_rate: 0 };
+// One strobe on a steady clock: each flash is due a whole period after the last
+// one was due, so timer jitter does not add up. The flash stays on for half the
+// period (2-4 frames), long enough that mpv never drops one.
+function createLayer(mpv, colour, isBlack) {
+  let level = 0;
+  let period = 1000;
   let timer = null;
+  let due = 0;
   let lit = false;
 
-  const intensity = () => Math.max(values.flash || 0, values.stutter || 0);
-
-  function flash(level) {
-    lit = level > 0;
-    mpv.setFlash(level).catch(() => {});
+  function show(l) {
+    lit = l > 0;
+    mpv.setFlash(l, colour).catch(() => {});
   }
 
-  function stop() {
-    clearTimeout(timer);
-    timer = null;
-    if (lit) flash(0);
-  }
-
-  // One flash, then waits for the next; the white strobe wins when both are up
   function tick() {
-    timer = null;
-    const white = values.flash > 0;
-    const stutter = values.stutter > 0;
-    if (!white && !stutter) return stop();
-    const level = (white ? values.flash : values.stutter) / 255;
-    let next;
-    if (white) {
-      next = 1000 / hz(values.flash_rate || 0);
-    } else {
-      // Stutter: random gaps around the rate, now and then a quick burst
-      const base = 1000 / (1 + ((values.stutter_rate || 0) / 255) * 11); // 1-12 Hz
-      next = Math.random() < 0.3 ? 60 + Math.random() * 40 : base * (0.3 + Math.random() * 1.7);
-    }
     if (!isBlack()) {
-      flash(level);
-      setTimeout(() => { if (lit) flash(0); }, Math.min(FLASH_MS, next / 2));
+      show(level);
+      const on = Math.min(Math.max(period / 2, 2 * FRAME_MS), 4 * FRAME_MS, period - FRAME_MS);
+      setTimeout(() => { if (lit) show(0); }, on);
     }
-    timer = setTimeout(tick, Math.max(FLASH_MS * 1.5, next));
+    due += period;
+    // Fallen far behind (a stalled event loop): start the clock again from now
+    if (due < Date.now() - period) due = Date.now() + period;
+    timer = setTimeout(tick, Math.max(0, due - Date.now()));
   }
+
+  return {
+    set(intensity, rate) {
+      level = intensity / 255;
+      period = 1000 / hz(rate);
+      if (level > 0 && !timer) {
+        due = Date.now();
+        tick();
+      } else if (level <= 0) {
+        this.stop();
+      }
+    },
+    stop() {
+      clearTimeout(timer);
+      timer = null;
+      if (lit) show(0);
+    },
+  };
+}
+
+function createStrobe({ mpv, isBlack }) {
+  const white = createLayer(mpv, 'white', isBlack);
+  const black = createLayer(mpv, 'black', isBlack);
 
   return {
     DMX_FUNCTIONS,
     applyDmx(v) {
-      values = Object.fromEntries(DMX_FUNCTIONS.map((fn) => [fn, v[fn] ?? 0]));
-      if (intensity() > 0) {
-        if (!timer) tick();
-      } else {
-        stop();
-      }
+      white.set(v.flash ?? 0, v.flash_rate ?? 0);
+      black.set(v.stutter ?? 0, v.stutter_rate ?? 0);
     },
     resetDmx() {
-      values = { flash: 0, flash_rate: 0, stutter: 0, stutter_rate: 0 };
-      stop();
+      white.stop();
+      black.stop();
     },
   };
 }

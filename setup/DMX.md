@@ -48,16 +48,16 @@ The Grid page has its own **Virtual desk**: shape, colour, and click cells on an
 
 ### Strobe fixture (4 channels)
 
-White flashes over whatever the wall shows (cues, visuals, grid), as an OSD layer in mpv. Not while the wall is blacked out. Starts at channel 498 (`DMX_STROBE_ADDRESS`, 0 = unused); there is no dot2 file yet, patch four generic dimmers.
+A white and a black strobe over whatever the wall shows (cues, visuals, grid), each an OSD layer in mpv, flashing on a steady clock. Not while the wall is blacked out. Starts at channel 498 (`DMX_STROBE_ADDRESS`, 0 = unused); there is no dot2 file yet, patch four generic dimmers.
 
 | Ch | Function | Values |
 |----|----------|--------|
 | 1 | White strobe | intensity, 0 = off |
 | 2 | White strobe rate | 0-255 = 1-25 flashes a second |
-| 3 | Stutter strobe | intensity, 0 = off: irregular flashes and short bursts |
-| 4 | Stutter rate | 0-255 = calm to busy |
+| 3 | Black strobe | intensity, 0 = off |
+| 4 | Black strobe rate | 0-255 = 1-25 flashes a second |
 
-When both are up, the white strobe wins.
+Both can run at once.
 
 ### dot2 fixture types
 
