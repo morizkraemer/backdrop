@@ -3,7 +3,8 @@
  * channels, one function each, so the desk can patch them as generic dimmers:
  *   flash        white strobe intensity (0 = off)
  *   flash_rate   white strobe speed, 1-12 flashes a second
- *   black        black strobe intensity (0 = off): the wall cuts to black
+ *   black        black strobe intensity (0 = off): the wall goes black and the
+ *                picture only flashes through for a few frames each beat
  *   black_rate   black strobe speed, 1-12 cuts a second
  * Both are an OSD layer in mpv, so they play over whatever the wall shows (cues,
  * visuals, grid), in an even rhythm. Nothing flashes while the wall is blacked
@@ -42,7 +43,11 @@ function createStrobe({ mpv, isBlack }) {
     const rate = white ? values.flash_rate : values.black_rate;
     // Whole 60 Hz frames, so every flash lands on the same number of frames
     const next = Math.round(1000 / (1 + (rate / 255) * (MAX_HZ - 1)) / FRAME_MS) * FRAME_MS;
-    const on = Math.round(Math.min(next / 2, 4 * FRAME_MS) / FRAME_MS) * FRAME_MS;
+    // White: a short flash each beat. Black: the wall stays black and the picture
+    // only shows for 3 frames each beat, the same snap as the white one, inverted
+    const on = white
+      ? Math.round(Math.min(next / 2, 4 * FRAME_MS) / FRAME_MS) * FRAME_MS
+      : Math.max(next - 3 * FRAME_MS, Math.round(next / 2 / FRAME_MS) * FRAME_MS);
     if (!isBlack()) {
       show(white ? values.flash / 255 : values.black / 255, white ? 'FFFFFF' : '000000');
       clearTimeout(offTimer);
