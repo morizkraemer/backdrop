@@ -42,7 +42,7 @@ Shipped in `visuals/`, with 576×192 thumbnails in `visuals/thumbs/`.
 | Marble | Slow liquid marbling of two colours |
 | Lava | Blobs rising and merging like a lava lamp |
 | Crystal | A kaleidoscope of sharp glassy facets |
-| Tiles | Round tiles with a curved blade that turn and open to let backlight through, forming figures (cycle, rings, flower, triangle, wave, flow); Control 3 brings in a second colour over one side |
+| Tiles | Round tiles with a curved blade that turn and open to let backlight through, forming figures (cycle, rings, flower, triangle, wave, flow). Form (Control 1) turns the tiles from free motion into the figure, building from the centre out; pull it down before changing Figure for a smooth change |
 | Bars | Minimal: bars across the wall at any angle: wipe, centre out, in from the sides, build up, random, run, bounce, alternate, scroll |
 | Grid | Minimal: a grid of cells lighting in sequence (reading order, snake, columns, rows, random, checker) |
 | Pulse | Minimal: the whole wall hitting on the beat like a blinder (single, double, swell, left/right, thirds) |

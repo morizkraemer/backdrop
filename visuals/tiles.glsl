@@ -1,6 +1,7 @@
 // Tiles: round tiles with a curved blade that turn and open to let backlight through, forming figures
 // Patterns: 0 cycle, 1 rings, 2 flower, 3 triangle, 4 wave, 5 flow
-// controls: pattern, glow, warmth
+// Form: 0 tiles turn freely, 1 tiles locked into the figure
+// controls: form, pattern, glow
 // category: Abstract
 
 //!PARAM speed
@@ -8,6 +9,13 @@
 //!TYPE DYNAMIC float
 //!MINIMUM 0.0
 //!MAXIMUM 4.0
+1.0
+
+//!PARAM form
+//!DESC Form
+//!TYPE DYNAMIC float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
 1.0
 
 //!PARAM pattern
@@ -105,20 +113,37 @@ vec3 tile_figure(int f, vec2 p, float t) {
     return vec3(lit, cos(a), sin(a));
 }
 
-// Light and blade direction for the tile at p, cross-fading figures in cycle mode
+// Free motion: every tile keeps turning, in a slow rolling wave, nearly closed
+vec2 tile_free(vec2 p, float t) {
+    float a = t * 0.9 + p.x * 2.4 + p.y * 3.1 + 0.8 * sin(p.x * 1.3 - t * 0.4);
+    float lit = 0.10 + 0.08 * sin(p.x * 3.0 + p.y * 2.0 - t * 0.7);
+    return vec2(lit, a);
+}
+
+// Light and blade direction for the tile at p. Tiles turn from free motion
+// into the figure as Form rises, from the centre outward, so a figure builds
+// up and falls apart instead of fading. In cycle mode Form breathes by itself
+// and the next figure is picked while the tiles are free.
 vec3 tile_state(vec2 p, float t) {
-    if (pattern != 0) return tile_figure(pattern, p, t);
-    float hold = 9.0;
-    float k = t / hold;
-    float i = floor(k);
-    int fa = 1 + int(mod(i, 5.0));
-    int fb = 1 + int(mod(i + 1.0, 5.0));
-    float m = smoothstep(0.7, 1.0, fract(k));
-    vec3 A = tile_figure(fa, p, t);
-    vec3 B = tile_figure(fb, p, t);
-    vec2 dir = mix(A.yz, B.yz, m);
-    float l = length(dir);
-    return vec3(mix(A.x, B.x, m), l > 0.001 ? dir / l : vec2(1.0, 0.0));
+    int f = pattern;
+    float fm = form;
+    if (pattern == 0) {
+        float hold = 10.0;
+        float k = t / hold;
+        f = 1 + int(mod(floor(k), 5.0));
+        float ph = fract(k);
+        fm *= smoothstep(0.0, 0.3, ph) * smoothstep(1.0, 0.75, ph);
+    }
+    float local = clamp(fm * 1.5 - 0.5 * min(length(p) / 1.6, 1.0), 0.0, 1.0);
+    local = local * local * (3.0 - 2.0 * local);
+    vec2 fr = tile_free(p, t);
+    if (local <= 0.0) return vec3(fr.x, cos(fr.y), sin(fr.y));
+    vec3 F = tile_figure(f, p, t);
+    // Turn the shortest way round from the free angle to the figure's angle
+    float af = atan(F.z, F.y);
+    float d = mod(af - fr.y + PI, 2.0 * PI) - PI;
+    float a = fr.y + d * local;
+    return vec3(mix(fr.x, F.x, local), cos(a), sin(a));
 }
 
 vec3 visual(vec2 uv, float t) {
