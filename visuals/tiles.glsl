@@ -64,23 +64,26 @@
 // Returns (light 0..1, blade direction x, blade direction y).
 vec3 tile_figure(int f, vec2 p, float t) {
     float r = length(p);
-    float th = atan(p.y, p.x);
+    // atan(0, 0) is undefined (NaN on some GPUs), and the centre tile sits at 0,0
+    float th = r > 1e-4 ? atan(p.y, p.x) : 0.0;
     vec2 out_ = r > 0.001 ? p / r : vec2(1.0, 0.0);
     if (f == 1) {
         // Rings travelling out from the centre
         float ph = fract(r * 1.6 - t * 0.35);
-        float lit = smoothstep(0.32, 0.0, abs(ph - 0.5) * 2.0 - 0.35);
-        lit *= smoothstep(1.4, 0.3, r);
+        float lit = 1.0 - smoothstep(0.0, 0.32, abs(ph - 0.5) * 2.0 - 0.35);
+        lit *= 1.0 - smoothstep(0.3, 1.4, r);
         return vec3(lit, out_);
     }
     // The flower repeats three times across the wide wall
     vec2 pp = vec2(mod(p.x + 0.5, 1.0) - 0.5, p.y);
-    if (f == 2) { p = pp; r = length(p); th = atan(p.y, p.x); out_ = r > 0.001 ? p / r : vec2(1.0, 0.0); }
+    if (f == 2) { p = pp; r = length(p); th = r > 1e-4 ? atan(p.y, p.x) : 0.0; out_ = r > 0.001 ? p / r : vec2(1.0, 0.0); }
     if (f == 2) {
         // Six-petal flower around a bright core, slowly turning
         float k = 0.33 + 0.07 * cos(6.0 * (th - t * 0.25)) + 0.03 * sin(t * 0.9);
-        float ring = exp(-pow((r - k) / 0.07, 2.0));
-        float core = exp(-pow(r / 0.11, 2.0));
+        float rk = (r - k) / 0.07;
+        float ring = exp(-rk * rk);
+        float rc = r / 0.11;
+        float core = exp(-rc * rc);
         float a = th + 0.6 * sin(6.0 * (th - t * 0.25));
         return vec3(max(ring, core), cos(a), sin(a));
     }
@@ -95,13 +98,15 @@ vec3 tile_figure(int f, vec2 p, float t) {
             d = max(d, dot(q, vec2(cos(ang), sin(ang))));
         }
         d -= size * 0.5;
-        float lit = max(exp(-pow(d / 0.09, 2.0)), 0.18 * step(d, 0.0));
+        float dd = d / 0.09;
+        float lit = max(exp(-dd * dd), 0.18 * step(d, 0.0));
         return vec3(lit, out_);
     }
     if (f == 4) {
         // A wave rolling across: tiles turn with it as it passes
         float ph = p.x * 2.2 - t * 1.4 + 0.8 * sin(p.y * 4.0 + t * 0.5);
-        float lit = pow(0.5 + 0.5 * sin(ph), 2.0);
+        float sw = 0.5 + 0.5 * sin(ph);
+        float lit = sw * sw;
         return vec3(lit, cos(ph * 0.5), sin(ph * 0.5));
     }
     // Flow: a slow current; blades follow it, light drifts in patches
@@ -137,7 +142,7 @@ vec3 tile_state(vec2 p, float t) {
         float k = t / hold;
         f = 1 + int(mod(floor(k), 5.0));
         float ph = fract(k);
-        fm *= smoothstep(0.0, 0.35, ph) * smoothstep(1.0, 0.7, ph);
+        fm *= smoothstep(0.0, 0.35, ph) * 1.0 - smoothstep(0.7, 1.0, ph);
     }
     float local = clamp(fm * 1.5 - 0.5 * min(length(p) / 1.6, 1.0), 0.0, 1.0);
     local = local * local * (3.0 - 2.0 * local);
@@ -186,13 +191,13 @@ vec3 visual(vec2 uv, float t) {
             float sdf = max(dDisc, -dBlade);
             float l2 = lit * lit;
             // Fades out before the 3x3 search ends, so no seams between cells
-            float reach = smoothstep(1.3, 0.5, length(g - c));
+            float reach = 1.0 - smoothstep(0.5, 1.3, length(g - c));
             halo += l2 * exp(-max(sdf, 0.0) * 1.6) * reach;
             flare += l2 * exp(-max(sdf, 0.0) * 9.0);
             if (dDisc < 0.0) {
                 inDisc = 1.0;
                 tileLit = lit;
-                crescent = smoothstep(aa, -aa, sdf);
+                crescent = 1.0 - smoothstep(-aa, aa, sdf);
                 leak = exp(-abs(dBlade) * 8.0);
                 blade = smoothstep(0.01, 0.03, abs(dBlade));
                 rim = smoothstep(0.0, 0.025, -dDisc);
