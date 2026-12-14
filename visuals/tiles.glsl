@@ -99,7 +99,9 @@ vec3 tile_figure(int f, vec2 p, float t) {
     // Flow: a slow current; blades follow it, light drifts in patches
     float n = noise(p * 1.6 + vec2(t * 0.15, -t * 0.08));
     float a = n * 6.2831853 + t * 0.2;
-    float lit = smoothstep(0.45, 0.75, noise(p * 1.3 - vec2(t * 0.12, 0.0) + 7.3));
+    vec2 pr = mat2(0.8, -0.6, 0.6, 0.8) * p;
+    float m = 0.65 * noise(pr * 1.3 - vec2(t * 0.12, 0.0) + 7.3) + 0.35 * noise(pr * 2.7 + vec2(0.0, t * 0.1));
+    float lit = smoothstep(0.42, 0.68, m);
     return vec3(lit, cos(a), sin(a));
 }
 
@@ -124,7 +126,8 @@ vec3 visual(vec2 uv, float t) {
     vec2 g = vec2((uv.x - 0.5) * ASPECT, uv.y - 0.5) * n;
     float R = 0.46;
     float row = floor(g.y + 0.5);
-    float halo = 0.0;      // light spilling from open tiles nearby
+    float halo = 0.0;      // wide light spilling from open tiles nearby
+    float flare = 0.0;     // tight bright glow right around each opening
     float tileLit = 0.0;   // how open this pixel's own tile is
     float crescent = 0.0;  // 1 inside the open crescent
     float leak = 0.0;      // hottest along the blade
@@ -149,7 +152,11 @@ vec3 visual(vec2 uv, float t) {
             float dDisc = length(q) - R;
             float dBlade = length(q - vec2(open, 0.0)) - R;
             float sdf = max(dDisc, -dBlade);
-            halo += lit * lit * exp(-max(sdf, 0.0) * 2.5);
+            float l2 = lit * lit;
+            // Fades out before the 3x3 search ends, so no seams between cells
+            float reach = smoothstep(1.3, 0.5, length(g - c));
+            halo += l2 * exp(-max(sdf, 0.0) * 1.6) * reach;
+            flare += l2 * exp(-max(sdf, 0.0) * 9.0);
             if (dDisc < 0.0) {
                 inDisc = 1.0;
                 tileLit = lit;
@@ -170,17 +177,17 @@ vec3 visual(vec2 uv, float t) {
     vec3 warm = hsv2rgb(vec3(hue2, 0.75, 1.0));
     vec3 base = mix(cool, warm, warmth * (1.0 - side));
 
-    // Light in linear "energy", tone-mapped at the end so bright areas burn to white
-    float bloom = glow * (0.9 * back + 0.35 * min(halo, 3.0));
-    // Gaps between tiles: the lit wall behind shows through
-    float gap = bloom * 1.2;
-    // Tile faces: lit from the front when open, catching spill when closed
-    float face = 0.03 + 0.45 * tileLit * tileLit + 0.45 * bloom;
-    // The opening: bright, hottest along the blade
-    float hole = tileLit * (1.6 + 3.0 * leak) + 0.5 * bloom;
-    float e = inDisc > 0.5 ? mix(face, hole, crescent) * rim : gap;
+    // Surfaces (what the tiles look like in the light)
+    float face = 0.02 + 0.25 * tileLit * tileLit;
+    float hole = tileLit * (2.0 + 4.0 * leak);
+    float e = inDisc > 0.5 ? mix(face, hole, crescent) * rim : 0.0;
     e *= mix(0.05, 1.0, blade);
-    // Hot light goes white, dim light keeps its colour
-    vec3 col = base * e + vec3(0.9) * max(e - 0.8, 0.0) * 0.6;
+    // Emitted light, added on top of everything: a hot flare around each
+    // opening and a wide bloom from the whole figure washing over the wall,
+    // the blades and the neighbouring tiles
+    float emit = glow * (1.3 * flare + 0.45 * min(halo, 4.0) + 0.6 * back);
+    e += emit;
+    // Hot light burns to white, dim light keeps its colour
+    vec3 col = base * e + vec3(1.0) * max(e - 0.9, 0.0) * 0.5;
     return 1.0 - exp(-col * 1.4);
 }
