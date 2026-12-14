@@ -80,7 +80,7 @@ vec3 tile_figure(int f, vec2 p, float t) {
         // Rotating, breathing triangle outline with a dim fill
         float a = t * 0.2;
         vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * p;
-        float size = 0.7 + 0.08 * sin(t * 0.7);
+        float size = 0.46 + 0.04 * sin(t * 0.7);
         float d = -1e9;
         for (int i = 0; i < 3; i++) {
             float ang = float(i) * 2.0943951 + 1.5707963;
@@ -124,12 +124,14 @@ vec3 visual(vec2 uv, float t) {
     vec2 g = vec2((uv.x - 0.5) * ASPECT, uv.y - 0.5) * n;
     float R = 0.46;
     float row = floor(g.y + 0.5);
-    float lightSum = 0.0;
-    float halo = 0.0;
-    float blade = 1.0;
+    float halo = 0.0;      // light spilling from open tiles nearby
+    float tileLit = 0.0;   // how open this pixel's own tile is
+    float crescent = 0.0;  // 1 inside the open crescent
+    float leak = 0.0;      // hottest along the blade
+    float blade = 1.0;     // 0 on the blade's dark edge
+    float rim = 1.0;       // 0 on the tile's outline
     float inDisc = 0.0;
-    float fill = 0.0;
-    float rim = 1.0;
+    float aa = 1.5 * n / RES.y;
     for (int dy = -1; dy <= 1; dy++) {
         float ry = row + float(dy);
         float off = 0.5 * mod(ry, 2.0);
@@ -147,33 +149,38 @@ vec3 visual(vec2 uv, float t) {
             float dDisc = length(q) - R;
             float dBlade = length(q - vec2(open, 0.0)) - R;
             float sdf = max(dDisc, -dBlade);
-            float bright = lit * lit;
-            halo += bright * exp(-max(sdf, 0.0) * 6.0) * (0.6 + 0.4 * lit);
+            halo += lit * lit * exp(-max(sdf, 0.0) * 2.5);
             if (dDisc < 0.0) {
-                float aa = 1.5 * n / RES.y;
                 inDisc = 1.0;
-                // Light leaks strongest along the blade's edge
-                float leak = 0.55 + 0.45 * exp(-abs(dBlade) * 10.0);
-                fill = smoothstep(aa, -aa, sdf);
-                lightSum = lit * leak;
-                blade = smoothstep(0.012, 0.03, abs(dBlade));
-                rim = smoothstep(0.0, 0.02, -dDisc);
+                tileLit = lit;
+                crescent = smoothstep(aa, -aa, sdf);
+                leak = exp(-abs(dBlade) * 8.0);
+                blade = smoothstep(0.01, 0.03, abs(dBlade));
+                rim = smoothstep(0.0, 0.025, -dDisc);
             }
         }
     }
-    // Colour: the chosen hue with a white-hot core, the second colour over one side
+    // The figure itself, sampled at this pixel: the soft backlight behind the tiles
+    float back = clamp(tile_state(g / n, t).x, 0.0, 1.0);
+
+    // Colour: the chosen hue, the second colour over one side
     vec2 w = uv - 0.5;
     float side = smoothstep(-0.3, 0.3, w.x * 0.8 - w.y + 0.3 * sin(t * 0.2));
     vec3 cool = hsv2rgb(vec3(hue, 0.85, 1.0));
     vec3 warm = hsv2rgb(vec3(hue2, 0.75, 1.0));
     vec3 base = mix(cool, warm, warmth * (1.0 - side));
-    vec3 col = vec3(0.0);
-    // Tile faces pick up a little of the light around them; blades stay dark
-    float face = inDisc * (0.025 + 0.25 * min(halo, 1.5) * glow) * rim;
-    col += base * face;
-    col += base * glow * 0.35 * min(halo, 2.0) * (1.0 - inDisc * 0.6);
-    vec3 hot = mix(base, vec3(1.0), 0.7 * lightSum * lightSum) * min(lightSum * 1.4, 1.0);
-    col = mix(col, max(col, hot), fill);
-    col *= mix(0.08, 1.0, blade);
-    return col;
+
+    // Light in linear "energy", tone-mapped at the end so bright areas burn to white
+    float bloom = glow * (0.9 * back + 0.35 * min(halo, 3.0));
+    // Gaps between tiles: the lit wall behind shows through
+    float gap = bloom * 1.2;
+    // Tile faces: lit from the front when open, catching spill when closed
+    float face = 0.03 + 0.45 * tileLit * tileLit + 0.45 * bloom;
+    // The opening: bright, hottest along the blade
+    float hole = tileLit * (1.6 + 3.0 * leak) + 0.5 * bloom;
+    float e = inDisc > 0.5 ? mix(face, hole, crescent) * rim : gap;
+    e *= mix(0.05, 1.0, blade);
+    // Hot light goes white, dim light keeps its colour
+    vec3 col = base * e + vec3(0.9) * max(e - 0.8, 0.0) * 0.6;
+    return 1.0 - exp(-col * 1.4);
 }
