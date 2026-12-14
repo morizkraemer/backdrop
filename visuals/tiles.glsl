@@ -113,9 +113,14 @@ vec3 tile_figure(int f, vec2 p, float t) {
     return vec3(lit, cos(a), sin(a));
 }
 
-// Free motion: every tile keeps turning, in a slow rolling wave, nearly closed
+// Free motion: every tile sways back and forth around its own resting angle
+// in a slow rolling wave, nearly closed. Swaying (not spinning) keeps each
+// tile near its resting angle, so the turn into a figure never jumps.
+float tile_rest(vec2 p) {
+    return p.x * 2.4 + p.y * 3.1;
+}
 vec2 tile_free(vec2 p, float t) {
-    float a = t * 0.9 + p.x * 2.4 + p.y * 3.1 + 0.8 * sin(p.x * 1.3 - t * 0.4);
+    float a = tile_rest(p) + 1.3 * sin(t * 0.7 - p.x * 1.6 + p.y * 0.9);
     float lit = 0.10 + 0.08 * sin(p.x * 3.0 + p.y * 2.0 - t * 0.7);
     return vec2(lit, a);
 }
@@ -128,21 +133,23 @@ vec3 tile_state(vec2 p, float t) {
     int f = pattern;
     float fm = form;
     if (pattern == 0) {
-        float hold = 10.0;
+        float hold = 12.0;
         float k = t / hold;
         f = 1 + int(mod(floor(k), 5.0));
         float ph = fract(k);
-        fm *= smoothstep(0.0, 0.3, ph) * smoothstep(1.0, 0.75, ph);
+        fm *= smoothstep(0.0, 0.35, ph) * smoothstep(1.0, 0.7, ph);
     }
     float local = clamp(fm * 1.5 - 0.5 * min(length(p) / 1.6, 1.0), 0.0, 1.0);
     local = local * local * (3.0 - 2.0 * local);
     vec2 fr = tile_free(p, t);
     if (local <= 0.0) return vec3(fr.x, cos(fr.y), sin(fr.y));
     vec3 F = tile_figure(f, p, t);
-    // Turn the shortest way round from the free angle to the figure's angle
+    // The figure's angle, taken the short way round from the tile's resting
+    // angle (fixed per tile, so this choice never flips mid-turn)
     float af = atan(F.z, F.y);
-    float d = mod(af - fr.y + PI, 2.0 * PI) - PI;
-    float a = fr.y + d * local;
+    float rest = tile_rest(p);
+    af += 2.0 * PI * floor((rest - af) / (2.0 * PI) + 0.5);
+    float a = mix(fr.y, af, local);
     return vec3(mix(fr.x, F.x, local), cos(a), sin(a));
 }
 
