@@ -36,6 +36,11 @@
         </div>
         <button type="button" class="btn-bt dmx-enable" id="hdrDmxEnable" aria-pressed="true">Receiving from the desk</button>
         <label class="dmx-start">
+          <span class="field-label">Universe</span>
+          <input type="number" id="hdrDmxUniverse" min="0" max="32767" step="1" inputmode="numeric" aria-label="Art-Net universe">
+          <span class="field-hint">Art-Net</span>
+        </label>
+        <label class="dmx-start">
           <span class="field-label">Start address</span>
           <input type="number" id="hdrDmxStart" min="1" max="509" step="1" inputmode="numeric" placeholder="—" aria-label="Control fixture start address">
           <span class="field-hint" id="hdrDmxStartHint"></span>
@@ -44,6 +49,13 @@
           <div class="dmx-ch dmx-ch-head"><span>Channel</span><span>Function</span><span></span><span>Value</span></div>
         </div>
         <div class="dmx-fixture" id="hdrDmxFixture"></div>
+        <button type="button" class="btn-bt dmx-pack" id="hdrDmxPack">Patch all from channel 1</button>
+        <div class="dmx-fixture">GDTF fixtures:
+          <a href="/api/dmx/gdtf/control.gdtf" download>Control</a> ·
+          <a href="/api/dmx/gdtf/visuals.gdtf" download>Visuals</a> ·
+          <a href="/api/dmx/gdtf/grid.gdtf" download>Grid</a> ·
+          <a href="/api/dmx/gdtf/strobe.gdtf" download>Strobe</a>
+        </div>
         <div class="led-status" id="hdrDmxStatus"></div>
       </div>
     </div>
@@ -507,10 +519,39 @@
     const startInput = $('hdrDmxStart');
     if (document.activeElement !== startInput) startInput.value = ctl?.start || '';
     $('hdrDmxStartHint').textContent = ctl?.start ? `Channels ${ctl.start}-${ctl.start + ctl.size - 1}` : 'Set one by one';
+    const uniInput = $('hdrDmxUniverse');
+    if (document.activeElement !== uniInput) uniInput.value = d.universe ?? 0;
+    // Already one block from channel 1 (Control, Visuals, Grid, Strobe): nothing to do
+    const order = ['control', 'visuals', 'grid', 'strobe'];
+    let next = 1;
+    const packed = order.every((name) => {
+      const f = d.fixtures?.[name];
+      if (f?.start !== next) return false;
+      next += f.size;
+      return true;
+    });
+    const pack = $('hdrDmxPack');
+    pack.hidden = packed;
+    pack.title = `Control 1-4, Visuals 5-14, Grid 15-34, Strobe 35-38 (repatch on the desk too)`;
     const status = $('hdrDmxStatus');
     status.classList.toggle('error', !!dmxError);
-    status.textContent = dmxError || (on || !enabled ? '' : `Waiting for Art-Net on universe ${d.universe ?? 0}`);
+    // Art-Net that arrives on other universes, so the right one is easy to find
+    const others = (d.heard || []).filter((h) => h.universe !== (d.universe ?? 0));
+    const heard = others.length
+      ? ` Heard: ${others.map((h) => `universe ${h.universe} from ${h.from}`).join(', ')}.`
+      : ' Nothing heard on the network.';
+    status.textContent = dmxError || (on || !enabled ? '' : `Waiting for Art-Net on universe ${d.universe ?? 0}.${heard}`);
   }
+
+  $('hdrDmxUniverse').addEventListener('change', (e) => {
+    const universe = Math.round(Number(e.target.value));
+    if (Number.isInteger(universe) && universe >= 0 && universe <= 32767 && e.target.value !== '') sendDmxConfig({ universe });
+    else renderDmx();
+  });
+
+  $('hdrDmxPack').addEventListener('click', () => {
+    sendDmxConfig({ layout: 'pack', start: 1 });
+  });
 
   $('hdrDmxEnable').addEventListener('click', () => {
     sendDmxConfig({ enabled: (state.dmx || {}).enabled === false });
