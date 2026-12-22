@@ -674,9 +674,8 @@ function renderCues() {
         <span class="thumb">${thumbHtml(media)}</span>
         <span class="cue-text">
           <span class="cue-name">${escapeHtml(media?.originalName ?? '?')}</span>
-          <span class="cue-summary">${escapeHtml(cueSummary(cue, media))}</span>
+          <span class="cue-sub">${tag}<span class="cue-summary">${escapeHtml(cueSummary(cue, media))}</span></span>
         </span>
-        ${tag}
         ${soundButton(cue, media)}
         <span class="cue-mode">${cueMode(cue)}</span>
         <span class="cue-end">${endShort(cue, media)}</span>
@@ -1246,6 +1245,12 @@ cueFileInput.addEventListener('change', () => {
 // same row element and never fires dblclick.
 const DOUBLE_CLICK_MS = 400;
 let lastCueClick = { id: null, at: 0 };
+
+// The phone cue settings sheet sits right above the GO bar
+const controlsEl = document.querySelector('.controls');
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--controls-h', `${controlsEl.offsetHeight}px`);
+}).observe(controlsEl);
 
 cueList.addEventListener('click', (e) => {
   const row = e.target.closest('.cue-row');
