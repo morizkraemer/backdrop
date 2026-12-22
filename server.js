@@ -12,6 +12,7 @@ const { createStateManager } = require('./state');
 const { analyzeMedia, probeAudio, removeThumbnail } = require('./media-info');
 const { createMatrix } = require('./hdmi-matrix');
 const { listenArtNet } = require('./artnet');
+const { listenSacn } = require('./sacn');
 const { createRemoteUpload } = require('./remote-upload');
 const { createVisualsLab } = require('./visuals-lab');
 const { createGrid, SHAPES: gridShapes, COLS: gridCols, CELLS: gridCells } = require('./grid');
@@ -105,7 +106,7 @@ let dmx = {
   configured: config.dmxUniverse !== null,
   receiving: false,
   values: null, // { go, back, brightness, blackout, ...fixture }: 0-255, null for unused functions
-  heard: [], // Art-Net on the network in the last 3 s: [{ universe, from }], to find the desk
+  heard: [], // Art-Net and sACN on the network in the last 3 s: [{ protocol, universe, from }], to find the desk
 };
 
 function getDiskFree() {
@@ -1426,8 +1427,8 @@ if (matrix) {
   }, 10000);
 }
 
-// DMX control over Art-Net (see setup/DMX.md). The universe is set in the DMX menu
-// (state.dmxConfig.universe, default DMX_UNIVERSE from .env); the channel
+// DMX control over Art-Net or sACN (see setup/DMX.md). Protocol and universe are set
+// in the DMX menu (state.dmxConfig, defaults DMX_PROTOCOL and DMX_UNIVERSE from .env); the channel
 // of each function follows from the fixture's start address and mode, set there too
 // (state.dmxConfig, defaults from .env; fixture.js). Control: go = next cue, back =
 // previous cue, brightness = LED brightness (0-255 -> 0-100 %); then the Visuals
@@ -1435,6 +1436,11 @@ if (matrix) {
 // GO and BACK fire once when their channel rises past half; brightness follows the
 // fader only when it moves, so the UI can still set it while the fader rests.
 const DMX_ON = 128;
+// Art-Net: port address 0-32767 (Net, Sub-Net and Universe in one number); sACN: 1-63999
+const DMX_PROTOCOLS = {
+  artnet: { name: 'Art-Net', min: 0, max: 32767 },
+  sacn: { name: 'sACN', min: 1, max: 63999 },
+};
 const DMX_TIMEOUT_MS = 3000; // Art-Net senders repeat at least every 4 s, nodes usually ~40x/s
 const DMX_UI_MS = 200; // the UI follows the channels at most this often
 let dmxLastPacket = 0;
@@ -1466,23 +1472,26 @@ function getDmxConfig() {
   fns.forEach((fn, i) => { channels[fn] = start + i; });
   // Receiving can be switched off in the header's DMX menu (on unless saved off)
   const enabled = saved.enabled !== false;
-  const universe = saved.universe ?? config.dmxUniverse ?? 0;
-  return { universe, enabled, start, mode, size: fns.length, channels, visuals: lab.slots() };
+  // Art-Net or sACN; Art-Net counts universes from 0, sACN from 1
+  const protocol = DMX_PROTOCOLS[saved.protocol] ? saved.protocol : config.dmxProtocol;
+  const p = DMX_PROTOCOLS[protocol];
+  const universe = Math.min(p.max, Math.max(p.min, saved.universe ?? config.dmxUniverse ?? p.min));
+  return { protocol, universe, enabled, start, mode, size: fns.length, channels, visuals: lab.slots() };
 }
 
-// Every universe and sender seen lately, so the DMX menu can show where the desk
-// actually sends when nothing arrives on the chosen universe
-const dmxHeard = new Map(); // `${universe} ${from}` -> { universe, from, at }
-function noteDmxSender(universe, from) {
-  const key = `${universe} ${from}`;
+// Every protocol, universe and sender seen lately, so the DMX menu can show where
+// the desk actually sends when nothing arrives on the chosen universe
+const dmxHeard = new Map(); // `${protocol} ${universe} ${from}` -> { protocol, universe, from, at }
+function noteDmxSender(protocol, universe, from) {
+  const key = `${protocol} ${universe} ${from}`;
   const known = dmxHeard.has(key);
-  dmxHeard.set(key, { universe, from, at: Date.now() });
+  dmxHeard.set(key, { protocol, universe, from, at: Date.now() });
   if (!known) setDmx({ heard: heardList() });
 }
 function heardList() {
   return [...dmxHeard.values()]
-    .sort((a, b) => a.universe - b.universe || a.from.localeCompare(b.from))
-    .map(({ universe, from }) => ({ universe, from }));
+    .sort((a, b) => a.protocol.localeCompare(b.protocol) || a.universe - b.universe || a.from.localeCompare(b.from))
+    .map(({ protocol, universe, from }) => ({ protocol, universe, from }));
 }
 
 function setDmx(patch) {
@@ -1494,10 +1503,10 @@ function setDmx(patch) {
   }, DMX_UI_MS);
 }
 
-function handleDmxFrame(universe, data, from) {
-  if (from) noteDmxSender(universe, from);
-  const { universe: want, enabled, channels } = getDmxConfig();
-  if (!enabled || universe !== want) return;
+function handleDmxFrame(protocol, universe, data, from) {
+  if (from) noteDmxSender(protocol, universe, from);
+  const { protocol: wantProtocol, universe: want, enabled, channels } = getDmxConfig();
+  if (!enabled || protocol !== wantProtocol || universe !== want) return;
   dmxLastPacket = Date.now();
   const values = {};
   for (const fn of DMX_FUNCTIONS) values[fn] = channels[fn] ? data[channels[fn] - 1] ?? 0 : null;
@@ -1550,13 +1559,25 @@ setInterval(() => {
   if (gone) setDmx({ heard: heardList() });
 }, 1000);
 
+// Both listen all the time, so the DMX menu hears a desk on either; only the
+// chosen protocol and universe play. sACN joins the chosen universe's multicast group.
+let sacn = null;
+function joinSacn() {
+  const { protocol, universe } = getDmxConfig();
+  sacn?.join(protocol === 'sacn' ? universe : null);
+}
 if (dmx.configured) {
   listenArtNet({
-    onFrame: handleDmxFrame,
+    onFrame: (universe, data, from) => handleDmxFrame('artnet', universe, data, from),
     onError: (err) => console.warn('Art-Net:', err.message),
   });
-  const { universe, channels } = getDmxConfig();
-  console.log(`DMX: Art-Net universe ${universe}, channels`, JSON.stringify(channels));
+  sacn = listenSacn({
+    onFrame: (universe, data, from) => handleDmxFrame('sacn', universe, data, from),
+    onError: (err) => console.warn('sACN:', err.message),
+  });
+  joinSacn();
+  const { protocol, universe, channels } = getDmxConfig();
+  console.log(`DMX: ${DMX_PROTOCOLS[protocol].name} universe ${universe}, channels`, JSON.stringify(channels));
 }
 
 // Virtual desk in the Visuals lab: the fixture's values without Art-Net, handled
@@ -1596,20 +1617,27 @@ app.get('/api/dmx/dot2/:mode.xml', (req, res) => {
 app.put('/api/dmx', (req, res) => {
   if (!dmx.configured) return res.status(501).json({ error: 'DMX is disabled (DMX_UNIVERSE is empty)' });
   const cur = getDmxConfig();
-  const { enabled, universe, start = cur.start, mode = cur.mode } = req.body ?? {};
+  const { enabled, start = cur.start, mode = cur.mode, protocol = cur.protocol } = req.body ?? {};
+  let { universe } = req.body ?? {};
   if (enabled !== undefined && typeof enabled !== 'boolean') {
     return res.status(400).json({ error: 'enabled must be true or false' });
   }
-  // Art-Net port address: 0-32767 (Net, Sub-Net and Universe in one number)
-  if (universe !== undefined && !(Number.isInteger(universe) && universe >= 0 && universe <= 32767)) {
-    return res.status(400).json({ error: 'Universe must be 0-32767' });
+  const proto = DMX_PROTOCOLS[protocol];
+  if (!proto) return res.status(400).json({ error: 'protocol must be artnet or sacn' });
+  // Switching protocol keeps the same universe as desks count it: Art-Net 0 is sACN 1
+  if (universe === undefined && protocol !== cur.protocol) {
+    universe = Math.min(proto.max, Math.max(proto.min, cur.universe + (protocol === 'sacn' ? 1 : -1)));
+  }
+  if (universe !== undefined && !(Number.isInteger(universe) && universe >= proto.min && universe <= proto.max)) {
+    return res.status(400).json({ error: `${proto.name} universe must be ${proto.min}-${proto.max}` });
   }
   if (!fixture.MODES[mode]) return res.status(400).json({ error: 'mode must be full or basic' });
   const last = 513 - fixture.MODES[mode].length;
   if (!Number.isInteger(start) || start < 1 || start > last) {
     return res.status(400).json({ error: `Start address must be 1-${last} (${fixture.MODE_NAMES[mode]} has ${fixture.MODES[mode].length} channels)` });
   }
-  state.updateState({ dmxConfig: { start, mode, enabled: enabled ?? cur.enabled, universe: universe ?? cur.universe } });
+  state.updateState({ dmxConfig: { start, mode, protocol, enabled: enabled ?? cur.enabled, universe: universe ?? cur.universe } });
+  joinSacn();
   dmxLast = null;
   lab.resetDmx();
   grid.resetDmx();
