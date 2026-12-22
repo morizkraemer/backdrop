@@ -4,7 +4,7 @@ backdrop listens for Art-Net on UDP port 6454. The universe is set once in .env 
 
 Each channel only takes over once its fader moves, so the web UI can still set things while the desk's faders rest. When Art-Net stops for 3 s, everything goes back to neutral, and the next packet only records the fader positions again.
 
-### Control fixture (3 channels)
+### Control fixture (4 channels)
 
 For every show. By default at channel 1 (`DMX_ADDRESS`).
 
@@ -13,10 +13,13 @@ For every show. By default at channel 1 (`DMX_ADDRESS`).
 | 1 | GO | Plays the next cue when the value rises past 50 % (128). Bring it back below 50 % to arm it again. |
 | 2 | BACK | Plays the previous cue, same trigger as GO. From the first cue it wraps to the last one when the playlist loops; when stopped it goes to the last cue. |
 | 3 | Brightness | The LED wall's brightness, 0-255 to 0-100 % on the NovaStar controller, for every cue. |
+| 4 | Blackout | Same as the Black button in the header: past 50 % (128) fades the wall to black, back below 50 % fades it in again. Only the crossing counts, so the header button still works while the fader rests. |
+
+Before Blackout was added the fixture had 3 channels. A saved Control fixture gets Blackout right after Brightness, and a Visuals fixture (and Grid fixture) that sat right after it moves up one channel, so nothing overlaps. Import the new Control fixture on the dot2 and repatch the fixtures that moved.
 
 ### Visuals fixture (10 channels)
 
-By default right after the Control fixture (channels 4-13). It only acts while the wall is on the Visuals tab (setup/VISUALS.md), never on clips or stills.
+By default right after the Control fixture (channels 5-14). It only acts while the wall is on the Visuals tab (setup/VISUALS.md), never on clips or stills.
 
 | Fixture channel | Function | Behaviour |
 |---|---|---|
@@ -29,21 +32,36 @@ By default right after the Control fixture (channels 4-13). It only acts while t
 
 The lab's **Virtual desk** plays the Control and Visuals fixtures from the browser, to try them without the dot2.
 
-### Grid fixture (52 channels)
+### Grid fixture (20 channels)
 
-By default right after the Visuals fixture (channels 14-65). It only acts while the wall is on the Grid tab, and then the wall shows 12×4 lights in one colour. Without the desk every cell is lit white; once Art-Net arrives the cells follow the fixture exactly (back to all white 3 s after it stops).
+By default right after the Visuals fixture (channels 15-34). It only acts while the wall is on the Grid tab, and then the wall shows 8×2 lights in one colour. Without the desk every cell is lit white; once Art-Net arrives the cells follow the fixture exactly (back to all white 3 s after it stops).
 
 | Fixture channel | Function | Behaviour |
 |---|---|---|
 | 1 | Shape | 0-63 square, 64-127 circle, 128-191 triangle, 192-255 Fresnel (a stage light seen from the front: black housing, a ringed lens glowing in the colour, a wire safety mesh). |
 | 2-4 | Red, green, blue | The colour of every cell. |
-| 5-52 | Cell 1-48 | Each cell's dimmer, row by row from the top left (cell 1-12 the top row). |
+| 5-20 | Cell 1-16 | Each cell's dimmer, row by row from the top left (cell 1-8 the top row). |
+
+The Grid used to be 12×4 (52 channels). A saved Grid start address stays where it is, so channels 21-52 after it are free now; import the new Grid fixture on the dot2 and repatch it.
 
 The Grid page has its own **Virtual desk**: shape, colour, and click cells on and off.
 
+### Strobe fixture (4 channels)
+
+A white strobe and a black strobe over whatever the wall shows (cues, visuals, grid), as an OSD layer in mpv, in an even rhythm. Not while the wall is blacked out. Starts at channel 498 (`DMX_STROBE_ADDRESS`, 0 = unused); there is no dot2 file yet, patch four generic dimmers.
+
+| Ch | Function | Values |
+|----|----------|--------|
+| 1 | White strobe | intensity, 0 = off |
+| 2 | White strobe rate | 0-255 = 1-12 flashes a second |
+| 3 | Black strobe | intensity, 0 = off: the wall goes black and the picture only flashes through for 3 frames a beat |
+| 4 | Black strobe rate | 0-255 = 1-12 cuts a second |
+
+When both are up, the white strobe wins.
+
 ### dot2 fixture types
 
-The Visuals lab has **Download Visuals fixture** (`/api/visuals/dot2.xml`) and **Download Control fixture** (`/api/visuals/dot2-control.xml`), the Grid page **Download Grid fixture** (`/api/grid/dot2.xml`): one MA fixture type (grandMA2 XML) each, with every visual named on the Visuals fixture's select channel and the Grid's cells as 48 subfixtures (Grid.1-48). Download the Visuals one again after adding visuals, so the names stay current.
+The Visuals lab has **Download Visuals fixture** (`/api/visuals/dot2.xml`) and **Download Control fixture** (`/api/visuals/dot2-control.xml`), the Grid page **Download Grid fixture** (`/api/grid/dot2.xml`): one MA fixture type (grandMA2 XML) each, with every visual named on the Visuals fixture's select channel and the Grid's cells as 16 subfixtures (Grid.1-16). Download the Visuals one again after adding visuals, so the names stay current.
 
 To import: copy them to a USB stick in `dot2/library/`, then on the dot2 open Setup → Patch and Fixture Schedule → Add New Fixtures → Select other... → Import, pick the USB drive, manufacturer "backdrop", then "Control", "Visuals" or "Grid". Patch each at any address on the universe the node forwards, and enter the same addresses in backdrop.
 
@@ -54,6 +72,7 @@ dot2 only has its own attribute names, so the functions sit on the nearest ones:
 | Control | 1 | Prisma 1 (Beam view: Rest / GO) | GO |
 | Control | 2 | Prisma 2 (Beam view: Rest / BACK) | BACK |
 | Control | 3 | Dimmer | Brightness |
+| Control | 4 | Prisma 3 (Beam view: Off / Blackout) | Blackout |
 | Visuals | 1 | Gobo 1 (Gobo view, named buttons) | Visual select |
 | Visuals | 2-4 | Color RGB | Red, green, blue |
 | Visuals | 5 | Color 1 | Colour (second colour) |
@@ -64,6 +83,6 @@ dot2 only has its own attribute names, so the functions sit on the nearest ones:
 | Visuals | 10 | Gobo 3 | Control 3 (what Control 1-3 move per visual is shown in the lab) |
 | Grid | 1 | Gobo 1 (named buttons) | Shape |
 | Grid | 2-4 | Color RGB | Red, green, blue |
-| Grid | 5-52 | Dimmer of subfixtures .1-.48 | Cell 1-48 |
+| Grid | 5-20 | Dimmer of subfixtures .1-.16 | Cell 1-16 |
 
-If an import fails, patch generic fixtures from the dot2 library at the same channels instead (dimmers for GO, BACK, brightness and select, an RGB LED, more dimmers for the rest); everything works, only the names are missing.
+If an import fails, patch generic fixtures from the dot2 library at the same channels instead (dimmers for GO, BACK, brightness, blackout and select, an RGB LED, more dimmers for the rest); everything works, only the names are missing.

@@ -41,6 +41,7 @@ const libraryMenu = $('libraryMenu');
 const fileInput = $('fileInput');
 const cuesPane = $('cuesPane');
 const cueList = $('cueList');
+const highlightsStrip = $('highlightsStrip');
 const cueFileInput = $('cueFileInput');
 const inspector = $('inspector');
 const segDisplay = $('segDisplay');
@@ -154,7 +155,7 @@ function mediaMeta(media) {
   if (!media) return 'Missing file';
   const parts = [media.type === 'video' ? 'Video' : 'Image'];
   if (media.type === 'video' && media.duration != null) parts.push(formatDuration(media.duration));
-  parts.push(formatBytes(media.size));
+  if (!media.builtin) parts.push(formatBytes(media.size));
   return parts.join(' · ');
 }
 
@@ -195,6 +196,9 @@ function isTyping(el) {
 // --- framing: moving and resizing a centered clip on the panel ---
 // Offsets use mpv's video-pan units (a fraction of the scaled picture's size),
 // so a drag maps 1:1 to what mpv does on the panel.
+// A filled clip only slides along the side that overflows the panel: fillX/fillY
+// run from -1 (left/top edge showing) to 1 (right/bottom edge), like mpv's
+// video-align and CSS object-position, so no empty edge ever shows.
 const PANEL_ASPECT = 3; // 2304x768
 const mediaAspects = new Map(); // media id -> width / height
 let dragFraming = null; // { cueId, offsetX, offsetY, scale } while dragging
@@ -204,7 +208,13 @@ function rememberAspect(mediaId, w, h) {
 }
 
 function cueFraming(settings = {}) {
-  return { offsetX: settings.offsetX ?? 0, offsetY: settings.offsetY ?? 0, scale: settings.scale ?? 1 };
+  return {
+    offsetX: settings.offsetX ?? 0,
+    offsetY: settings.offsetY ?? 0,
+    scale: settings.scale ?? 1,
+    fillX: settings.fillX ?? 0,
+    fillY: settings.fillY ?? 0,
+  };
 }
 
 function liveFraming(cue) {
@@ -218,10 +228,40 @@ function fitFraction(mediaId) {
   return { w: Math.min(1, aspect / PANEL_ASPECT), h: Math.min(1, PANEL_ASPECT / aspect) };
 }
 
+// Size of the filled (cropped) picture as a multiple of the screen box
+function coverFraction(mediaId) {
+  const aspect = mediaAspects.get(mediaId);
+  if (!aspect) return null;
+  return { w: Math.max(1, aspect / PANEL_ASPECT), h: Math.max(1, PANEL_ASPECT / aspect) };
+}
+
+// Which way a filled clip can slide: only along a side that overflows the panel
+const MIN_OVERFLOW = 1.01;
+function fillAxes(mediaId) {
+  const cover = coverFraction(mediaId);
+  return { x: !!cover && cover.w > MIN_OVERFLOW, y: !!cover && cover.h > MIN_OVERFLOW };
+}
+
+function canMove(cue) {
+  const mode = cue?.settings?.displayMode ?? 'fill';
+  if (mode === 'centered') return !!fitFraction(cue.mediaId);
+  if (mode !== 'fill') return false;
+  const axes = fillAxes(cue.mediaId);
+  return axes.x || axes.y;
+}
+
 // Positions a contained <img>/<video> filling a .screen box the way mpv draws it
 function applyFraming(el, settings = {}, mediaId) {
+  const mode = settings.displayMode ?? 'fill';
+  if (mode === 'fill') {
+    const { fillX, fillY } = cueFraming(settings);
+    el.style.transform = '';
+    el.style.objectPosition = fillX || fillY ? `${(fillX + 1) * 50}% ${(fillY + 1) * 50}%` : '';
+    return;
+  }
+  el.style.objectPosition = '';
   const fit = fitFraction(mediaId);
-  if ((settings.displayMode ?? 'fill') !== 'centered' || !fit) {
+  if (mode !== 'centered' || !fit) {
     el.style.transform = '';
     return;
   }
@@ -328,14 +368,16 @@ function updatePanelShot(screen, live) {
 }
 
 function renderMonitor(root, index, isNow) {
-  const cue = state.playlist[index];
+  // A highlight on the wall (the toggle above the cue list) shows as Now, looping
+  const hl = isNow && highlightOnWall();
+  const cue = hl ? { id: `hl-${hl.id}`, mediaId: hl.id, settings: { loop: true, displayMode: 'fill' } } : state.playlist[index];
   const media = cue && getMedia(cue.mediaId);
   const screen = root.querySelector('.screen');
-  root.querySelector('.cue-num').textContent = cue ? `Q${index + 1}` : '';
+  root.querySelector('.cue-num').textContent = hl ? 'HL' : cue ? `Q${index + 1}` : '';
   root.querySelector('.monitor-name').textContent = cue
     ? media?.originalName ?? '?'
     : isNow ? (state.isTransitioning ? 'Loading…' : 'Nothing playing') : (state.playlist.length ? 'End of list' : '—');
-  root.querySelector('.monitor-meta').textContent = cue ? cueSummary(cue, media) : '';
+  root.querySelector('.monitor-meta').textContent = hl ? 'Loops · tap it again or GO to go back' : cue ? cueSummary(cue, media) : '';
   if (isNow && previewCollapsed()) {
     // Phones keep the live preview behind a tap, so don't stream video nobody sees
     stopPreview();
@@ -432,8 +474,9 @@ function getFolder(id) {
   return state.folders.find((f) => f.id === id);
 }
 
+// The Highlights items (from Zentrale) aren't library files: they sit above the cue list
 function libraryItems() {
-  return state.library.filter((m) => !m.playlistOnly);
+  return state.library.filter((m) => !m.playlistOnly && !m.builtin);
 }
 
 // Root-first list of folders leading to `id`
@@ -567,7 +610,32 @@ function renderLibrary() {
   }
 }
 
+// The highlight on the wall right now (server: showHighlight), or null
+function highlightOnWall() {
+  return state.highlightOnWall ? getMedia(state.highlightOnWall) ?? null : null;
+}
+
+// Today's highlights from Zentrale (one per event), above the cue list: cards on
+// wide screens, chips on phones. Each is a toggle: on puts it on the wall over the
+// cue list, off (or GO, BACK, a cue, STOP) goes back to the cues.
+function renderHighlights() {
+  const items = state.library.filter((m) => m.builtin).sort((a, b) => (a.slot ?? 1) - (b.slot ?? 1));
+  const live = highlightOnWall()?.id;
+  highlightsStrip.hidden = !items.length;
+  setHtml(highlightsStrip, items.length ? `
+    <div class="hl-label">Today's highlights</div>
+    <div class="hl-items">${items.map((m) => `
+      <button type="button" class="hl-item${m.id === live ? ' on' : ''}" data-id="${m.id}" aria-pressed="${m.id === live}"
+        title="${m.id === live ? 'Back to the cues' : 'Show on the wall now'}">
+        <span class="thumb">${thumbHtml(m)}</span>
+        <span class="hl-name">${m.eventName ? `For ${escapeHtml(m.eventName)}` : escapeHtml(m.originalName)}</span>
+        <span class="hl-state">${m.id === live ? 'On wall' : ICONS.play}</span>
+      </button>`).join('')}
+    </div>` : '');
+}
+
 function renderCues() {
+  renderHighlights();
   $('cueCount').textContent = state.playlist.length || '';
   $('tabCues').textContent = `Cues · ${state.playlist.length}`;
   const next = nextCueIndex();
@@ -578,12 +646,15 @@ function renderCues() {
   }
   setHtml(cueList, state.playlist.map((cue, i) => {
     const media = getMedia(cue.mediaId);
-    const live = i === state.currentCueIndex;
-    const isNext = i === next && !live;
+    // While a highlight has the wall, the current cue waits (it comes back when the highlight is toggled off)
+    const held = i === state.currentCueIndex && !!highlightOnWall();
+    const live = i === state.currentCueIndex && !held;
+    const isNext = i === next && !live && !held;
     const classes = ['cue-row', live && 'live', cue.id === selectedCueId && 'selected'].filter(Boolean).join(' ');
     const tag = live
       ? '<span class="tag tag-live">LIVE</span>'
-      : isNext ? '<span class="tag tag-next">NEXT</span>' : '';
+      : held ? '<span class="tag tag-next">HELD</span>'
+        : isNext ? '<span class="tag tag-next">NEXT</span>' : '';
     return `
       <div class="${classes}" data-cue-id="${cue.id}" draggable="true">
         <span class="handle">${ICONS.grip}</span>
@@ -633,13 +704,23 @@ function renderStage(cue, media) {
   }
   const el = screen.querySelector('img, video');
   const centered = mode === 'centered';
-  screen.classList.toggle('stage', centered);
+  const movable = canMove(cue);
+  screen.classList.toggle('stage', movable);
   if (el) {
     el.style.objectFit = PREVIEW_FIT[mode];
     applyFraming(el, liveFraming(cue), media?.id);
   }
 
-  $('framingField').hidden = !centered;
+  // Filled clips only get a position (no size), and only when they overflow
+  $('framingField').hidden = !(centered || movable);
+  $('lblFraming').textContent = centered ? 'Position & size' : 'Position';
+  $('framingSize').hidden = !centered;
+  if (!centered && movable) {
+    const axes = fillAxes(cue.mediaId);
+    $('framingHint').textContent = `Drag the picture ${axes.x ? 'left or right' : 'up or down'} to choose which part shows. Live cues follow on the panel.`;
+  } else {
+    $('framingHint').textContent = 'Drag the picture above to move it. Live cues follow on the panel.';
+  }
   if (centered) {
     const { scale } = cueFraming(liveFraming(cue));
     if (document.activeElement !== inspScale) inspScale.value = Math.round(scale * 100);
@@ -1164,6 +1245,11 @@ cueList.addEventListener('dragend', () => {
   cueList.querySelectorAll('.dragging').forEach((r) => r.classList.remove('dragging'));
 });
 
+highlightsStrip.addEventListener('click', (e) => {
+  const item = e.target.closest('.hl-item');
+  if (item) api('POST', `/highlights/${encodeURIComponent(item.dataset.id)}/toggle`).catch(() => toast('Could not show the highlight'));
+});
+
 cuesPane.addEventListener('dragover', (e) => {
   const isCue = hasType(e, CUE_MIME);
   if (!isCue && !hasType(e, MEDIA_MIME) && !hasType(e, 'Files')) return;
@@ -1268,26 +1354,52 @@ let drag = null;
 
 inspScreen.addEventListener('pointerdown', (e) => {
   const cue = state.playlist.find((c) => c.id === selectedCueId);
-  if (!cue || cue.settings?.displayMode !== 'centered') return;
-  const fit = fitFraction(cue.mediaId);
-  if (!fit) return;
+  if (!canMove(cue)) return;
   e.preventDefault();
   inspScreen.setPointerCapture(e.pointerId);
   const rect = inspScreen.getBoundingClientRect();
   const start = cueFraming(cue.settings);
-  drag = {
-    x: e.clientX,
-    y: e.clientY,
-    start,
-    // screen pixels per unit of offset
-    unitX: rect.width * fit.w * start.scale,
-    unitY: rect.height * fit.h * start.scale,
-  };
+  if (cue.settings?.displayMode === 'centered') {
+    const fit = fitFraction(cue.mediaId);
+    drag = {
+      x: e.clientX,
+      y: e.clientY,
+      start,
+      // screen pixels per unit of offset
+      unitX: rect.width * fit.w * start.scale,
+      unitY: rect.height * fit.h * start.scale,
+    };
+  } else {
+    // Fill: the full -1..1 range is the overflowing part of the picture.
+    // Dragging the picture right shows more of its left side (towards -1).
+    const cover = coverFraction(cue.mediaId);
+    const axes = fillAxes(cue.mediaId);
+    drag = {
+      fill: true,
+      x: e.clientX,
+      y: e.clientY,
+      start,
+      unitX: axes.x ? -rect.width * (cover.w - 1) / 2 : 0,
+      unitY: axes.y ? -rect.height * (cover.h - 1) / 2 : 0,
+    };
+  }
   inspScreen.classList.add('dragging');
 });
 
 inspScreen.addEventListener('pointermove', (e) => {
   if (!drag) return;
+  if (drag.fill) {
+    const along = (start, delta, unit) => {
+      if (!unit) return 0;
+      const v = Math.max(-1, Math.min(1, start + delta / unit));
+      return Math.abs(v) < SNAP ? 0 : Math.round(v * 1000) / 1000;
+    };
+    setDragFraming({
+      fillX: along(drag.start.fillX, e.clientX - drag.x, drag.unitX),
+      fillY: along(drag.start.fillY, e.clientY - drag.y, drag.unitY),
+    });
+    return;
+  }
   let offsetX = drag.start.offsetX + (e.clientX - drag.x) / drag.unitX;
   let offsetY = drag.start.offsetY + (e.clientY - drag.y) / drag.unitY;
   if (Math.abs(offsetX) < SNAP) offsetX = 0;
@@ -1307,11 +1419,16 @@ inspScreen.addEventListener('pointercancel', endDrag);
 inspScreen.addEventListener('dblclick', () => {
   const cue = state.playlist.find((c) => c.id === selectedCueId);
   if (cue?.settings?.displayMode === 'centered') updateCue({ offsetX: 0, offsetY: 0 });
+  else if (canMove(cue)) updateCue({ fillX: 0, fillY: 0 });
 });
 
 inspScale.addEventListener('input', () => setDragFraming({ scale: Number(inspScale.value) / 100 }));
 inspScale.addEventListener('change', commitFraming);
-$('framingReset').addEventListener('click', () => updateCue({ offsetX: 0, offsetY: 0, scale: 1 }));
+$('framingReset').addEventListener('click', () => {
+  const cue = state.playlist.find((c) => c.id === selectedCueId);
+  if (cue?.settings?.displayMode === 'centered') updateCue({ offsetX: 0, offsetY: 0, scale: 1 });
+  else updateCue({ fillX: 0, fillY: 0 });
+});
 
 $('inspPlay').addEventListener('click', () => {
   if (selectedCueId) api('POST', `/go/${selectedCueId}`);

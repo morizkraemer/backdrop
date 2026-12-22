@@ -15,8 +15,10 @@ const { listenArtNet } = require('./artnet');
 const { createRemoteUpload } = require('./remote-upload');
 const { createVisualsLab } = require('./visuals-lab');
 const { createGrid, DMX_FUNCTIONS: gridDmxFunctions } = require('./grid');
+const { createStrobe, DMX_FUNCTIONS: strobeDmxFunctions } = require('./strobe');
 const visuals = require('./visuals');
 const { isEps, convertEps } = require('./eps');
+const { createHighlights } = require('./highlights');
 
 const ALLOWED_EXT = [
   'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'eps',
@@ -25,7 +27,9 @@ const ALLOWED_EXT = [
 const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
 const TRANSITION_TIMEOUT_MS = 2000;
 // What the wall shows (the tabs at the top of every page): the cue list, the
-// Visuals lab's visual or the Grid. state.wallMode; see setWallMode.
+// Visuals lab's visual or the Grid. state.wallMode; see setWallMode. A highlight
+// from Zentrale isn't a tab: it plays on the Cues tab, over the cue list
+// (state.highlightOnWall; see showHighlight).
 const WALL_MODES = ['cues', 'visuals', 'grid'];
 
 const app = express();
@@ -59,25 +63,51 @@ const lab = createVisualsLab({
   takeScreen: () => {
     clearDurationTimer();
     grid.release();
-    state.updateState({ wallMode: 'visuals' });
+    state.updateState({ wallMode: 'visuals', highlightOnWall: null });
   },
   broadcast: () => broadcastState(),
 });
 const grid = createGrid({ config, mpv, broadcast: () => broadcastState() });
+// Event highlights from Zentrale (setup/HIGHLIGHTS.md): one built-in item per
+// event of the day, each holding that event's video, toggled onto the wall from
+// above the cue list (showHighlight). A swapped video on the wall restarts.
+const highlights = createHighlights({
+  config,
+  state,
+  broadcast: () => broadcastState(),
+  enrichMedia,
+  removeThumbnail,
+  getDiskFree,
+  // Items of events that aren't on today any more: they and their cues go
+  remove: (ids) => {
+    const gone = new Set(ids);
+    if (gone.has(state.getState().highlightOnWall)) setWallMode('cues');
+    state.updateState((s) => ({ ...s, library: s.library.map((m) => (gone.has(m.id) ? { ...m, builtin: false } : m)) }));
+    removeMedia(ids);
+  },
+  onSwap: (mediaId) => {
+    const s = state.getState();
+    if (s.highlightOnWall === mediaId) showHighlight(mediaId);
+    else if (cuesOnWall() && s.playlist[s.currentCueIndex]?.mediaId === mediaId) playCue(s.currentCueIndex);
+  },
+});
 // The dot2 fixtures (setup/DMX.md), each patched from its own start address:
 // backdrop's Control fixture, the Visuals fixture (visuals-lab.js) and the Grid
 // (grid.js). DMX_FUNCTIONS lists their functions in order; each maps to one
 // channel of the universe (0 = unused).
 const DMX_FIXTURES = {
-  control: ['go', 'back', 'brightness'],
+  control: ['go', 'back', 'brightness', 'blackout'],
   visuals: lab.DMX_FUNCTIONS,
   grid: gridDmxFunctions,
+  strobe: strobeDmxFunctions,
 };
+// White and stutter strobe over the wall (strobe.js); not while blacked out
+const strobe = createStrobe({ mpv, isBlack: () => blackTarget === 1 || black > 0.5 });
 const DMX_FUNCTIONS = Object.values(DMX_FIXTURES).flat();
 let dmx = {
   configured: config.dmxUniverse !== null,
   receiving: false,
-  values: null, // { brightness, go, back, ...fixture }: 0-255, null for unused functions
+  values: null, // { go, back, brightness, blackout, ...fixture }: 0-255, null for unused functions
 };
 
 function getDiskFree() {
@@ -176,23 +206,36 @@ function isValidDisplayMode(m) {
 
 const FRAMING_LIMITS = { offset: 2, minScale: 0.1, maxScale: 4 };
 
-// Moving and resizing only applies to centered clips; fill and stretch always cover the panel
+// Centered clips can be moved and resized freely. Filled clips can only slide
+// along the side that overflows the panel (fillX/fillY, -1..1 from one edge to
+// the other), so they always cover it. Stretched clips never move.
 function getCueFraming(settings = {}) {
-  if ((settings.displayMode ?? 'fill') !== 'centered') return { offsetX: 0, offsetY: 0, scale: 1 };
-  return {
-    offsetX: settings.offsetX ?? 0,
-    offsetY: settings.offsetY ?? 0,
-    scale: settings.scale ?? 1,
-  };
+  const framing = { offsetX: 0, offsetY: 0, scale: 1, alignX: 0, alignY: 0 };
+  const mode = settings.displayMode ?? 'fill';
+  if (mode === 'centered') {
+    framing.offsetX = settings.offsetX ?? 0;
+    framing.offsetY = settings.offsetY ?? 0;
+    framing.scale = settings.scale ?? 1;
+  } else if (mode === 'fill') {
+    framing.alignX = settings.fillX ?? 0;
+    framing.alignY = settings.fillY ?? 0;
+  }
+  return framing;
 }
 
-// Validates offsetX/offsetY/scale in body; returns { framing } or { error }
+// Validates offsetX/offsetY/scale/fillX/fillY in body; returns { framing } or { error }
 function parseFraming(body) {
   const framing = {};
   for (const key of ['offsetX', 'offsetY']) {
     if (body[key] === undefined) continue;
     const v = Number(body[key]);
     if (!Number.isFinite(v) || Math.abs(v) > FRAMING_LIMITS.offset) return { error: `Invalid ${key}` };
+    framing[key] = v;
+  }
+  for (const key of ['fillX', 'fillY']) {
+    if (body[key] === undefined) continue;
+    const v = Number(body[key]);
+    if (!Number.isFinite(v) || Math.abs(v) > 1) return { error: `Invalid ${key}` };
     framing[key] = v;
   }
   if (body.scale !== undefined) {
@@ -230,16 +273,22 @@ function wallMode() {
   return state.getState().wallMode ?? 'cues';
 }
 
-// Puts mode on the wall. Back on the cue list, the current cue plays again
-// from the start (or the wall goes dark when none is current); while the
-// wall shows Visuals or the Grid, the cue list waits where it is.
+// The cue list has the wall: the Cues tab, with no highlight over it
+function cuesOnWall() {
+  return wallMode() === 'cues' && !state.getState().highlightOnWall;
+}
+
+// Puts mode on the wall, and takes a highlight off it. Back on the cue list,
+// the current cue plays again from the start (or the wall goes dark when none
+// is current); while the wall shows Visuals or the Grid, the cue list waits
+// where it is.
 function setWallMode(mode) {
   const s = state.getState();
-  if (mode === wallMode()) return;
+  if (mode === wallMode() && !s.highlightOnWall) return;
   clearDurationTimer();
   if (mode !== 'visuals') lab.release();
   if (mode !== 'grid') grid.release();
-  state.updateState({ wallMode: mode });
+  state.updateState({ wallMode: mode, highlightOnWall: null });
   if (mode === 'visuals') lab.enter().catch((err) => console.warn('Visuals:', err.message));
   else if (mode === 'grid') grid.enter().catch((err) => console.warn('Grid:', err.message));
   else if (s.currentCueIndex >= 0 && s.currentCueIndex < s.playlist.length) playCue(s.currentCueIndex);
@@ -247,21 +296,38 @@ function setWallMode(mode) {
   broadcastState();
 }
 
-// A cue action (GO, BACK, a cue picked, STOP) brings the wall back to the cue list
-function toCues() {
-  if (wallMode() === 'cues') return;
+// A highlight from Zentrale straight on the wall, looping, over the cue list:
+// a toggle on the control page, so the wall is on the Cues tab. The cue list
+// waits where it is; toggling it off, GO, BACK, a cue, STOP or another tab go back.
+function showHighlight(id) {
+  const media = state.getState().library.find((m) => m.id === id && m.builtin);
+  const filePath = media && path.resolve(config.uploadsDir, media.filename);
+  if (!filePath || !fs.existsSync(filePath)) return false;
+  clearDurationTimer();
   lab.release();
   grid.release();
-  state.updateState({ wallMode: 'cues' });
+  state.updateState({ wallMode: 'cues', highlightOnWall: id });
+  mpv.loadFile(filePath, { loop: true, displayMode: 'fill', isImage: false, freeze: false, framing: getCueFraming() })
+    .catch((err) => console.error('mpv loadFile (highlight):', err));
+  broadcastState();
+  return true;
+}
+
+// A cue action (GO, BACK, a cue picked, STOP) brings the wall back to the cue list
+function toCues() {
+  if (cuesOnWall()) return;
+  lab.release();
+  grid.release();
+  state.updateState({ wallMode: 'cues', highlightOnWall: null });
 }
 
 function playCue(index) {
   if (isTransitioning) return;
   const s = state.getState();
   const cue = s.playlist[index];
-  // Another mode has the wall: the cue list only moves, it plays when the wall
-  // comes back to it
-  if (wallMode() !== 'cues') {
+  // Another tab or a highlight has the wall: the cue list only moves, it plays
+  // when the wall comes back to it
+  if (!cuesOnWall()) {
     state.updateState({ currentCueIndex: cue ? index : -1 });
     broadcastState();
     return;
@@ -352,7 +418,7 @@ function restartCurrentCue() {
 }
 
 function handleFileEnded() {
-  if (isTransitioning || wallMode() !== 'cues') return;
+  if (isTransitioning || !cuesOnWall()) return;
   const s = state.getState();
   const cue = s.playlist[s.currentCueIndex];
   if (!cue) return;
@@ -372,6 +438,7 @@ mpv.onReconnect(() => {
   if (black > 0) mpv.setBlack(black).catch(() => {});
   if (wallMode() === 'visuals') lab.enter().catch((err) => console.warn('Visuals:', err.message));
   else if (wallMode() === 'grid') grid.enter().catch((err) => console.warn('Grid:', err.message));
+  else if (s.highlightOnWall) showHighlight(s.highlightOnWall);
   else if (s.currentCueIndex >= 0 && s.currentCueIndex < s.playlist.length) {
     playCue(s.currentCueIndex);
   }
@@ -379,6 +446,8 @@ mpv.onReconnect(() => {
 
 // Ensure uploads dir exists
 fs.mkdirSync(config.uploadsDir, { recursive: true });
+
+highlights.start();
 
 // Visuals used to live in the library and cue list (an earlier test build);
 // they're in the Visuals lab now, so drop those entries
@@ -410,7 +479,9 @@ fs.mkdirSync(config.uploadsDir, { recursive: true });
       ...(onVisuals ? { wallMode: 'visuals' } : {}),
     });
   }
+  // A restart goes back to the cue list
   if (!WALL_MODES.includes(state.getState().wallMode)) state.updateState({ wallMode: 'cues' });
+  state.updateState({ highlightOnWall: null });
 }
 
 // Backfill thumbnails for media uploaded before thumbnails existed, one at a time
@@ -492,7 +563,15 @@ app.put('/api/wall', (req, res) => {
   res.json({ wallMode: wallMode() });
 });
 app.get(/^\/uploads\/.+/, (req, res) => {
-  const requested = req.path.replace(/^\/uploads\/?/, '') || '';
+  // req.path keeps percent-encoding, so decode it before hitting the disk —
+  // otherwise a filename with a space (or #, etc.) is looked up with a literal
+  // "%20" and 404s, which breaks its preview in the control UI.
+  let requested;
+  try {
+    requested = decodeURIComponent(req.path.replace(/^\/uploads\/?/, '') || '');
+  } catch {
+    return res.status(400).send('Bad request');
+  }
   const filePath = path.join(config.uploadsDir, requested);
   const resolved = path.resolve(filePath);
   const uploadsResolved = path.resolve(config.uploadsDir);
@@ -547,6 +626,16 @@ app.post('/api/upload', (req, res) => {
     res.json(item);
     enrichMedia(item);
   });
+});
+
+app.get('/api/highlights', (req, res) => res.json(highlights.status()));
+// The toggle above the cue list: the highlight on the wall, or (again) back to the cues
+app.post('/api/highlights/:id/toggle', (req, res) => {
+  if (!isValidId(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
+  const on = state.getState().highlightOnWall === req.params.id;
+  if (on) setWallMode('cues');
+  else if (!showHighlight(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  res.json({ wallMode: wallMode() });
 });
 
 app.get('/api/library', (req, res) => {
@@ -617,7 +706,7 @@ app.patch('/api/library/:id', (req, res) => {
     if (!name) return res.status(400).json({ error: 'Name required' });
     patch.originalName = name;
   }
-  if (req.body.folderId !== undefined) {
+  if (req.body.folderId !== undefined && !item.builtin) { // built-in items stay out of folders
     const folderId = req.body.folderId || null;
     if (folderId && !s.folders.some((f) => f.id === folderId)) return res.status(404).json({ error: 'Folder not found' });
     patch.folderId = folderId;
@@ -858,8 +947,8 @@ app.put('/api/playlist/:cueId', (req, res) => {
   // Only the framing changed: move the picture in place instead of reloading
   const needsReload = ['loop', 'freeze', 'displayMode', 'duration']
     .some((k) => (cue.settings[k] ?? null) !== (before[k] ?? null));
-  // While another mode has the wall, the cue shows its new settings when it plays
-  if (wallMode() !== 'cues') {
+  // While another tab or a highlight has the wall, the cue shows its new settings when it plays
+  if (!cuesOnWall()) {
     // nothing
   } else if (idx === s.currentCueIndex && !needsReload) {
     mpv.setFraming(getCueFraming(cue.settings)).catch(console.error);
@@ -1276,14 +1365,32 @@ function getDmxConfig() {
       [...DMX_FIXTURES.control, ...DMX_FIXTURES.visuals].forEach((fn, i) => { saved[fn] = Math.min(512, go + i); });
     }
   }
+  // Saved before the Control fixture had Blackout (4th channel): Blackout goes right
+  // after Brightness, and the fixtures that followed right after Control move up one
+  // channel so nothing overlaps (repatch them on the desk too)
+  if (saved.go && !('blackout' in saved) && DMX_FIXTURES.control.slice(0, 3).every((fn, i) => saved[fn] === saved.go + i)) {
+    saved = { ...saved, blackout: saved.go + 3 };
+    let at = saved.go + 3;
+    for (const fns of [DMX_FIXTURES.visuals, DMX_FIXTURES.grid]) {
+      if (saved[fns[0]] !== at || !fns.every((fn, i) => saved[fn] === at + i)) break;
+      fns.forEach((fn) => { saved[fn] = Math.min(512, saved[fn] + 1); });
+      at += fns.length;
+    }
+  }
   const channels = {};
   // A fixture with nothing saved follows right after the one before it (the first
   // from DMX_ADDRESS); single unsaved channels take their place in that layout
   let next = a;
-  for (const fns of Object.values(DMX_FIXTURES)) {
+  for (const [name, fns] of Object.entries(DMX_FIXTURES)) {
     const placed = fns.some((fn) => saved[fn] !== undefined);
+    // The Strobe fixture came last and the channels after the Grid are patched to
+    // other fixtures, so it starts at its own default (DMX_STROBE_ADDRESS)
+    if (name === 'strobe') {
+      const i = fns.findIndex((fn) => saved[fn]);
+      next = i >= 0 ? Math.max(1, saved[fns[i]] - i) : config.dmxStrobeAddress;
+    }
     const start = placed ? next : Math.min(next, 513 - fns.length);
-    fns.forEach((fn, i) => { channels[fn] = saved[fn] ?? Math.min(512, start + i); });
+    fns.forEach((fn, i) => { channels[fn] = saved[fn] ?? (start ? Math.min(512, start + i) : 0); });
     next = (channels[fns[fns.length - 1]] || start + fns.length - 1) + 1;
   }
   // Each fixture's start address while its channels sit there in order, else null
@@ -1330,8 +1437,15 @@ function handleDmxValues(values) {
   }
   if (values.go >= DMX_ON && !(prev.go >= DMX_ON)) goNext();
   if (values.back >= DMX_ON && !(prev.back >= DMX_ON)) goBack();
+  // Blackout follows its fader: past half fades to black, back below fades in.
+  // Only crossings count, so the header's button still works while the fader rests.
+  if (values.blackout !== null && prev.blackout !== null) {
+    const on = values.blackout >= DMX_ON;
+    if (on !== prev.blackout >= DMX_ON) fadeToBlack(on);
+  }
   lab.applyDmx(values, prev);
   grid.applyDmx(values);
+  strobe.applyDmx(values);
 }
 
 // Art-Net or the virtual desk going quiet puts the fixture back to neutral
@@ -1341,6 +1455,7 @@ setInterval(() => {
     dmxLast = null;
     lab.resetDmx();
     grid.resetDmx();
+    strobe.resetDmx();
   }
 }, 1000);
 
@@ -1399,6 +1514,7 @@ app.put('/api/dmx', (req, res) => {
   dmxLast = null;
   lab.resetDmx();
   grid.resetDmx();
+  strobe.resetDmx();
   dmx = { ...dmx, receiving: false, values: null };
   broadcastState();
   res.json(getDmxConfig());
