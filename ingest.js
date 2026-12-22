@@ -291,7 +291,7 @@ function createIngest({
   }
 
   // Moves a finished file into uploads/ as <uuid>-<name> and adds it to the library
-  function addFile(job, file, name, size) {
+  async function addFile(job, file, name, size) {
     const filename = `${crypto.randomUUID().replace(/-/g, '')}-${name}`;
     fs.renameSync(file, path.join(config.uploadsDir, filename));
     const source = job.origin === 'email'
@@ -369,7 +369,9 @@ function createIngest({
           checkDisk: checkSpace,
         });
         if (!files.length) throw Object.assign(new IngestError(NO_MEDIA), { skipped });
-        const items = files.map((f) => addFile(job, f.file, sanitizeFilename(f.name), f.size));
+        // One at a time: an EPS is rendered with Ghostscript on the way in
+        const items = [];
+        for (const f of files) items.push(await addFile(job, f.file, sanitizeFilename(f.name), f.size));
         update(job, { status: 'done', items: items.map(itemView), skipped });
         return;
       }
@@ -383,7 +385,7 @@ function createIngest({
       if (!allowedExt.includes(ext)) {
         throw Object.assign(new IngestError(NO_MEDIA), { skipped: [{ name, reason: 'Kein Bild oder Video' }] });
       }
-      const item = addFile(job, download, name, received);
+      const item = await addFile(job, download, name, received);
       update(job, { status: 'done', items: [itemView(item)] });
     } catch (err) {
       if (err.skipped) job.skipped = err.skipped;
@@ -408,7 +410,7 @@ function createIngest({
   // One attachment
   router.post('/', (req, res) => {
     if (getDiskFree() < config.minFreeDisk) return res.status(507).json({ error: 'Insufficient disk space' });
-    upload.single('file')(req, res, (err) => {
+    upload.single('file')(req, res, async (err) => {
       if (err) {
         if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File too large' });
         return res.status(400).json({ error: err.message || 'Upload failed' });
@@ -426,13 +428,18 @@ function createIngest({
       }
       if (!req.file) return res.status(400).json({ error: 'No file' });
 
-      const item = addItem(
-        { filename: req.file.filename, originalName: sanitizeFilename(req.file.originalname), size: req.file.size },
-        {
-          subfolder: cleanText(req.body.subfolder),
-          source: { kind: 'email', sourceId, sender: cleanText(req.body.sender), subject: cleanText(req.body.subject) },
-        },
-      );
+      let item;
+      try {
+        item = await addItem(
+          { filename: req.file.filename, originalName: sanitizeFilename(req.file.originalname), size: req.file.size },
+          {
+            subfolder: cleanText(req.body.subfolder),
+            source: { kind: 'email', sourceId, sender: cleanText(req.body.sender), subject: cleanText(req.body.subject) },
+          },
+        );
+      } catch (e) {
+        return res.status(415).json({ error: e.message });
+      }
       res.status(201).json({ status: 'done', items: [itemView(item)] });
     });
   });
