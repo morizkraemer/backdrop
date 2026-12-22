@@ -6,8 +6,7 @@
 // fills <header id="appHeader" data-page="..."> by loading this script first,
 // then calls appHeader.update(state, connected) on every WebSocket update.
 (function () {
-  // A highlight from Zentrale on the wall belongs to the cue page (its toggle is there)
-  const PAGES = { cues: '/control', visuals: '/visuals', grid: '/grid', highlights: '/control' };
+  const PAGES = { cues: '/control', visuals: '/visuals', grid: '/grid' };
   const el = document.getElementById('appHeader');
   const page = el.dataset.page;
   el.classList.add('header');
@@ -502,7 +501,8 @@
     const at = (f) => (f?.start ? `: channels ${f.start}-${f.start + f.size - 1}` : '');
     // Their pages are the wall's tabs, so opening one would switch the wall: no links
     $('hdrDmxFixture').textContent = `Visuals fixture${at(d.fixtures?.visuals)} and Grid fixture${at(d.fixtures?.grid)}, `
-      + 'set up on the Visuals and Grid tabs.';
+      + 'set up on the Visuals and Grid tabs.'
+      + (d.fixtures?.strobe?.start ? ` Strobe${at(d.fixtures.strobe)} (white, rate, black, rate).` : '');
     const ctl = d.fixtures?.control;
     const startInput = $('hdrDmxStart');
     if (document.activeElement !== startInput) startInput.value = ctl?.start || '';
