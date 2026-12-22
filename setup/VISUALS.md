@@ -1,6 +1,6 @@
 # Live visuals
 
-Generative visuals for the LED wall, rendered by mpv itself on the box's Intel GPU. A visual is a GLSL shader with sliders. They live in the **Visuals lab** (`/visuals`, the **Visuals** tab at the top of every page). The Visuals channels of the backdrop DMX fixture (6-15 in Full mode, setup/DMX.md) pick visuals and sets their colour, speed, strobe and three per-visual controls from the desk.
+Generative visuals for the LED wall, rendered by mpv itself on the box's Intel GPU. A visual is a GLSL shader with sliders. They live in the **Visuals lab** (`/visuals`, the **Visuals** tab at the top of every page). The Visuals channels of the backdrop DMX fixture (6-15 in Full mode, setup/DMX.md) pick visuals and set their colour, speed, strobe and three per-visual controls from the desk.
 
 ## What the wall shows: the tabs
 
