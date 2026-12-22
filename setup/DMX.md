@@ -1,4 +1,4 @@
-# DMX control (Art-Net)
+# DMX control (Art-Net and sACN)
 
 backdrop takes DMX over **Art-Net** (UDP 6454) or **sACN** (E1.31, UDP 5568), from any sender on the same network: a desk sends straight to it, no node needed. Pick the protocol and the universe in the DMX menu in backdrop's header. Art-Net counts universes from 0, sACN from 1; switching protocol keeps the same universe as desks count it (Art-Net 0 becomes sACN 1). `DMX_PROTOCOL` (artnet or sacn) and `DMX_UNIVERSE` in .env are only the defaults, and an empty `DMX_UNIVERSE` switches DMX off.
 
@@ -13,7 +13,7 @@ On the desk, backdrop is **one fixture**, patched from one start address in one 
 
 Basic is the first 4 channels of Full, so both behave the same there.
 
-Each channel only takes over once its fader moves, so the web UI can still set things while the desk's faders rest. When Art-Net stops for 3 s, everything goes back to neutral, and the next packet only records the fader positions again.
+Each channel only takes over once its fader moves, so the web UI can still set things while the desk's faders rest. When DMX stops for 3 s, everything goes back to neutral, and the next packet only records the fader positions again.
 
 ### Channels
 
@@ -39,7 +39,7 @@ Each channel only takes over once its fader moves, so the web UI can still set t
 
 **Visuals (6-15)** only act while the wall is on the Visuals tab (setup/VISUALS.md), never on clips or stills. RGB is mixed like on any RGB fixture: the hue turns the visual's own colour slider, so its gradients and spread stay; less saturation fades it towards white, and the mix's brightness dims it (all at 0 is dark). A visual the desk switches to starts with its lab values, but keeps the desk's colour.
 
-**Grid (6-8, 16-32)** only acts while the wall is on the Grid tab, and then the wall shows 8×2 lights in the RGB colour. Without the desk every cell is lit white; once Art-Net arrives the cells follow the fixture exactly (back to all white 3 s after it stops).
+**Grid (6-8, 16-32)** only acts while the wall is on the Grid tab, and then the wall shows 8×2 lights in the RGB colour. Without the desk every cell is lit white; once DMX arrives the cells follow the fixture exactly (back to all white 3 s after it stops).
 
 **Strobe (33-36)** is an OSD layer in mpv, so it flashes over whatever the wall shows (cues, visuals, grid), in an even rhythm. Not while the wall is blacked out. When both are up, the white strobe wins.
 
