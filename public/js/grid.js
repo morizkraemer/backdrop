@@ -88,7 +88,8 @@ if (gl) {
 
 // --- the fixture ---
 
-const FIXED = [['shape', 'Shape'], ['grid_red', 'Red'], ['grid_green', 'Green'], ['grid_blue', 'Blue']];
+// The fixture's shared RGB and the Grid's shape (fixture.js), then the cells
+const FIXED = [['red', 'Red'], ['green', 'Green'], ['blue', 'Blue'], ['shape', 'Shape']];
 
 $('dmxChannels').innerHTML = `<div class="dmx-ch dmx-ch-head"><span>Channel</span><span>Function</span><span></span><span>Value</span></div>
 ${FIXED.map(([fn, name]) => `<div class="dmx-ch" data-fn="${fn}">
@@ -118,34 +119,22 @@ function renderDmx() {
     const v = on && d.channels?.[fn] ? d.values?.[fn] ?? 0 : 0;
     levels[i].style.background = v ? `rgba(61, 220, 132, ${0.15 + (0.85 * v) / 255})` : '';
   });
-  const fx = d.fixtures?.grid;
-  const start = $('dmxStart');
-  start.disabled = !d.configured;
-  if (document.activeElement !== start) start.value = fx?.start || '';
-  $('dmxStartHint').textContent = fx?.start ? `Uses channels ${fx.start}-${fx.start + fx.size - 1}`
-    : d.configured ? 'Channels set one by one' : '';
+  $('dmxStartHint').textContent = !d.configured ? ''
+    : d.mode === 'basic' ? 'The backdrop fixture is patched in Basic mode, without the Grid. Switch it to Full in the DMX menu.'
+      : `Part of the backdrop fixture at channel ${d.start} (Full), set in the DMX menu.`;
   $('dmxStatus').classList.toggle('error', !!dmxError);
   $('dmxStatus').textContent = dmxError
     || (!d.configured ? 'DMX is off on this server (DMX_UNIVERSE is empty).'
       : on ? '' : `Waiting for Art-Net on universe ${d.universe ?? 0}`);
 }
 
-$('dmxStart').addEventListener('change', (e) => {
-  const start = Math.round(Number(e.target.value));
-  if (!start) return renderDmx();
-  dmxError = null;
-  api('PUT', '/dmx', { fixture: 'grid', start })
-    .catch((err) => { dmxError = err.message; })
-    .finally(renderDmx);
-});
-
-// --- virtual desk: the Grid fixture's channels, sent like Art-Net ---
+// --- virtual desk: the Grid's channels of the fixture, sent like Art-Net ---
 
 const desk = {
   shape: 0,
-  grid_red: 255,
-  grid_green: 255,
-  grid_blue: 255,
+  red: 255,
+  green: 255,
+  blue: 255,
   ...Object.fromEntries(CELL_FNS.map((fn) => [fn, 255])),
 };
 let deskTimer = null;
@@ -168,7 +157,7 @@ function setDesk(patch) {
 
 $('deskShape').innerHTML = SHAPES.map((name, i) => `<button type="button" role="radio" data-shape="${i * 64}">${name}</button>`).join('');
 $('deskCells').innerHTML = CELL_FNS.map((fn, i) => `<button type="button" data-cell="${fn}" aria-label="Cell ${i + 1}">${i + 1}</button>`).join('');
-$('deskFaders').innerHTML = FIXED.slice(1).map(([fn, name]) => `<label class="lab-param">
+$('deskFaders').innerHTML = FIXED.slice(0, 3).map(([fn, name]) => `<label class="lab-param">
   <span class="lab-param-name">${name}</span>
   <span class="lab-param-val"></span>
   <input type="range" data-desk="${fn}" min="0" max="255" step="1">

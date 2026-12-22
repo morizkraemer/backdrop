@@ -36,12 +36,11 @@ module.exports = {
   // Saved slider values of the Visuals lab
   visualsSettingsPath: process.env.VISUALS_SETTINGS || path.join(__dirname, 'visuals.json'),
   // DMX control over Art-Net (setup/DMX.md). Set DMX_UNIVERSE= (empty) to disable.
-  // These are only the defaults; the universe and channels are set in the web UI.
+  // These are only the defaults; the universe and the fixture are set in the web UI.
   dmxUniverse: (process.env.DMX_UNIVERSE ?? '0') === '' ? null
     : Math.max(0, parseInt(process.env.DMX_UNIVERSE ?? '0', 10) || 0),
-  dmxAddress: Math.min(510, Math.max(1, parseInt(process.env.DMX_ADDRESS || '1', 10) || 1)),
-  // Start of the Strobe fixture until one is saved (strobe.js); 0 = unused
-  dmxStrobeAddress: Math.min(509, Math.max(0, parseInt(process.env.DMX_STROBE_ADDRESS ?? '498', 10) || 0)),
+  // Start address of the backdrop fixture (fixture.js) until one is saved
+  dmxAddress: Math.min(512, Math.max(1, parseInt(process.env.DMX_ADDRESS || '1', 10) || 1)),
   // Upload-only server for the QR code (setup/REMOTE-UPLOAD.md), on its own port
   // so phones never reach the control UI. REMOTE_UPLOAD_URL (a Cloudflare Tunnel
   // address) makes the QR work from outside the LAN; without it the QR is LAN only.

@@ -1,7 +1,7 @@
 /**
  * Visuals lab (setup/VISUALS.md): live shader visuals for the LED wall. The
  * lab page (/visuals) lists, previews, edits and plays visuals; DMX plays them
- * through the 10-channel Visuals fixture.
+ * through the Visuals channels of the backdrop fixture (fixture.js).
  *
  * Visuals are on the wall while the wall mode is Visuals (server.js
  * setWallMode, enter); another mode ends it (release). Playing a visual from
@@ -15,8 +15,8 @@ const visuals = require('./visuals');
 const ID_RE = /^[a-z0-9-]{1,64}$/;
 const MAX_SOURCE = 256 * 1024;
 
-// DMX functions of the Visuals fixture, in channel order (GO, BACK and the wall's
-// brightness are backdrop's own Control fixture, server.js)
+// The DMX functions the visuals follow (RGB is shared with the Grid; their
+// channels are laid out in fixture.js)
 const CONTROL_FNS = Array.from({ length: visuals.CONTROLS }, (_, i) => `control${i + 1}`);
 const DMX_FUNCTIONS = ['visual', 'red', 'green', 'blue', 'colour', 'speed', 'strobe', ...CONTROL_FNS];
 const DMX_SLOT = 5; // visual select: 5-9 = first visual, 10-14 = second, ... (50 visuals)
@@ -24,10 +24,10 @@ const DMX_SLOT = 5; // visual select: 5-9 = first visual, 10-14 = second, ... (5
 const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /**
- * MA fixture types (grandMA2 XML, which dot2 imports from USB: dot2/library),
- * one file each: backdrop's Control fixture (GO, BACK, brightness, blackout) and the
- * Visuals fixture. dot2 only knows its own attributes, so each function sits
- * on the nearest one (setup/DMX.md); channel sets name the visuals and ranges.
+ * MA fixture types (grandMA2 XML, which dot2 imports from USB: dot2/library) for
+ * the backdrop fixture (fixture.js). dot2 only knows its own attributes, so each
+ * function sits on the nearest one (setup/DMX.md); channel sets name the visuals
+ * and ranges.
  */
 const dmxSet = (name, from, to) => `<ChannelSet name="${xmlEsc(name)}" from_dmx="${from}" to_dmx="${to}" />`;
 
@@ -42,19 +42,21 @@ function dmxChannel(coarse, attribute, feature, preset, sets = [], phys = [0, 1]
 				</ChannelType>`;
 }
 
-// cells: { name, channel, count } adds count subfixtures of one channel each
-// (dot2 shows them as Name.1, .2, ...) right after the main channels
-function maFixtureType(name, channels, cells = null) {
+// cells: { name, channel, count, at } adds count subfixtures of one channel each
+// (dot2 shows them as Name.1, .2, ...) from channel at (default right after the
+// main channels); mode names the DMX mode
+function maFixtureType(name, channels, cells = null, mode = null) {
   const modules = cells ? `
 			<Module name="${xmlEsc(cells.name)}" class="Conventional" beamtype="Wash" beam_angle="25" beam_intensity="10000">${cells.channel}
 			</Module>` : '';
+  const at = cells?.at ?? channels.length + 1;
   const instances = cells ? Array.from({ length: cells.count }, (_, i) => `
-			<Instance module_index="1" patch="${channels.length + 1 + i}" locked="true" />`).join('') : '';
+			<Instance module_index="1" patch="${at + i}" locked="true" />`).join('') : '';
   const size = channels.length + (cells ? cells.count : 0);
   return `<?xml version="1.0" encoding="utf-8"?>
 <MA xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://schemas.malighting.de/grandma2/xml/MA http://schemas.malighting.de/grandma2/xml/2.8.123/MA.xsd" major_vers="2" minor_vers="8" stream_vers="123" xmlns="http://schemas.malighting.de/grandma2/xml/MA">
-	<FixtureType name="${name}" mode="${size}ch">
-		<short_name>${name}</short_name>
+	<FixtureType name="${xmlEsc(name)}" mode="${xmlEsc(mode ?? `${size}ch`)}">
+		<short_name>${xmlEsc(name)}</short_name>
 		<manufacturer>backdrop</manufacturer>
 		<short_manufacturer>backdrop</short_manufacturer>
 		<Modules>
@@ -68,36 +70,6 @@ function maFixtureType(name, channels, cells = null) {
 	</FixtureType>
 </MA>
 `;
-}
-
-// GO, BACK, the LED wall's brightness and blackout (server.js DMX_FIXTURES.control)
-function dot2ControlFixture() {
-  return maFixtureType('Control', [
-    dmxChannel(1, 'PRISMA1', 'BEAM', 'BEAM', [dmxSet('Rest', 0, 127), dmxSet('GO', 128, 255)]),
-    dmxChannel(2, 'PRISMA2', 'BEAM', 'BEAM', [dmxSet('Rest', 0, 127), dmxSet('BACK', 128, 255)]),
-    dmxChannel(3, 'DIM', 'DIMMER', 'DIMMER', [dmxSet('Closed', 0, 0), dmxSet('Open', 255, 255)]),
-    dmxChannel(4, 'PRISMA3', 'BEAM', 'BEAM', [dmxSet('Off', 0, 127), dmxSet('Blackout', 128, 255)]),
-  ]);
-}
-
-// The Visuals fixture (DMX_FUNCTIONS), with the visuals named on select
-function dot2Fixture(slots) {
-  const visualSets = [
-    dmxSet('Keep', 0, DMX_SLOT - 1),
-    ...slots.map((s) => dmxSet(s.name, s.value, s.value + DMX_SLOT - 1)),
-  ];
-  return maFixtureType('Visuals', [
-    dmxChannel(1, 'GOBO1', 'GOBO', 'GOBO', visualSets),
-    dmxChannel(2, 'COLORRGB1', 'RGB', 'COLOR'),
-    dmxChannel(3, 'COLORRGB2', 'RGB', 'COLOR'),
-    dmxChannel(4, 'COLORRGB3', 'RGB', 'COLOR'),
-    dmxChannel(5, 'COLOR1', 'COLOR', 'COLOR', [dmxSet('Second colour', 0, 255)]),
-    dmxChannel(6, 'GOBO1_POS', 'GOBO', 'GOBO', [dmxSet('Speed slow', 0, 0), dmxSet('Speed fast', 255, 255)]),
-    dmxChannel(7, 'SHUTTER', 'SHUTTER', 'BEAM', [dmxSet('Open', 0, 9), dmxSet('Strobe 1-20 Hz', 10, 255)], [0, 20]),
-    dmxChannel(8, 'GOBO2', 'GOBO', 'GOBO', [dmxSet('Control 1', 0, 255)]),
-    dmxChannel(9, 'GOBO2_POS', 'GOBO', 'GOBO', [dmxSet('Control 2', 0, 255)]),
-    dmxChannel(10, 'GOBO3', 'GOBO', 'GOBO', [dmxSet('Control 3', 0, 255)]),
-  ]);
 }
 
 // 0-255 RGB to hue, saturation and value, each 0-1
@@ -139,7 +111,7 @@ function createVisualsLab({ config, mpv, takeScreen, broadcast }) {
 
   // The visual on the wall: { id, values, clock } (visuals.clockAfterSpeedChange)
   let onAir = null;
-  // The Visuals fixture's saturation (RGB) and strobe, laid over the visual
+  // The desk's saturation (RGB) and visual strobe, laid over the visual
   let fx = { ...visuals.FX_NEUTRAL };
 
   // --- the visuals: built-ins from visuals/, then the lab's own in uploads/visuals ---
@@ -423,19 +395,6 @@ function createVisualsLab({ config, mpv, takeScreen, broadcast }) {
     res.json({ visuals: list().map((v) => ({ ...v, file: undefined })), slots: slots(), onAir: status(), size: config.visualSize });
   });
 
-  // dot2 / grandMA2 fixture type for the fixture, with the visuals named on select
-  router.get('/dot2.xml', (req, res) => {
-    res.type('application/xml');
-    res.attachment('backdrop_visuals.xml');
-    res.send(dot2Fixture(slots()));
-  });
-
-  router.get('/dot2-control.xml', (req, res) => {
-    res.type('application/xml');
-    res.attachment('backdrop_control.xml');
-    res.send(dot2ControlFixture());
-  });
-
   // Parse a shader without saving it: its sliders and preview (lab editor)
   router.post('/preview', (req, res) => {
     const { source } = req.body;
@@ -558,4 +517,4 @@ function createVisualsLab({ config, mpv, takeScreen, broadcast }) {
   };
 }
 
-module.exports = { createVisualsLab, DMX_FUNCTIONS, dot2Fixture, dot2ControlFixture, maFixtureType, dmxChannel, dmxSet };
+module.exports = { createVisualsLab, DMX_FUNCTIONS, DMX_SLOT, maFixtureType, dmxChannel, dmxSet };
