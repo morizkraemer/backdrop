@@ -1,6 +1,10 @@
 # DMX control (Art-Net)
 
-backdrop listens for Art-Net on UDP port 6454, from any sender: a desk on the same network sends straight to it (broadcast or unicast to the box), no node needed. Set the universe in the DMX menu in backdrop's header (Art-Net numbering, from 0; `DMX_UNIVERSE` in .env is only the default, and empty switches DMX off). While nothing arrives on that universe, the menu lists the universes and senders it does hear, so a desk that counts universes from 1 is easy to spot.
+backdrop takes DMX over **Art-Net** (UDP 6454) or **sACN** (E1.31, UDP 5568), from any sender on the same network: a desk sends straight to it, no node needed. Pick the protocol and the universe in the DMX menu in backdrop's header. Art-Net counts universes from 0, sACN from 1; switching protocol keeps the same universe as desks count it (Art-Net 0 becomes sACN 1). `DMX_PROTOCOL` (artnet or sacn) and `DMX_UNIVERSE` in .env are only the defaults, and an empty `DMX_UNIVERSE` switches DMX off.
+
+sACN arrives unicast to the box or multicast: backdrop joins the multicast group of the chosen universe (239.255.x.y). It plays one source; with several desks on one universe the packets mix, so give backdrop its own universe. Priority, preview data and sync packets are ignored.
+
+backdrop listens to both protocols all the time. While nothing arrives on the chosen protocol and universe, the menu lists what it does hear (protocol, universe, sender), so a desk on the wrong universe is easy to spot.
 
 On the desk, backdrop is **one fixture**, patched from one start address in one of two modes. Set the same start address and mode in the DMX menu (`DMX_ADDRESS` in .env is only the default start; saved in state.json):
 

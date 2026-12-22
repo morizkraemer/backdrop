@@ -511,7 +511,7 @@ function renderDmx() {
   status.classList.toggle('error', !!dmxError);
   status.textContent = dmxError
     || (!d.configured ? 'DMX is off on this server (DMX_UNIVERSE is empty).'
-      : on ? '' : `Waiting for Art-Net on universe ${d.universe ?? 0}`);
+      : on ? '' : `Waiting for ${d.protocol === 'sacn' ? 'sACN' : 'Art-Net'} on universe ${d.universe ?? 0}`);
 }
 
 // --- virtual desk: the fixture's faders in the page (POST /api/dmx/desk) ---

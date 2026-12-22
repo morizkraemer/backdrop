@@ -25,7 +25,7 @@
       <span id="blackText">Black</span>
     </button>
     <div class="dmx" id="dmx" hidden>
-      <button type="button" class="btn-led" id="btnDmx" aria-expanded="false" aria-controls="dmxPopover" title="DMX control (Art-Net)">
+      <button type="button" class="btn-led" id="btnDmx" aria-expanded="false" aria-controls="dmxPopover" title="DMX control (Art-Net or sACN)">
         <span class="sig" id="dmxSig"></span>
         <span id="dmxText">DMX</span>
       </button>
@@ -35,10 +35,14 @@
           <span class="dmx-state" id="hdrDmxState"></span>
         </div>
         <button type="button" class="btn-bt dmx-enable" id="hdrDmxEnable" aria-pressed="true">Receiving from the desk</button>
+        <div class="segmented seg-2" id="hdrDmxProtocol" role="radiogroup" aria-label="Protocol">
+          <button type="button" role="radio" data-protocol="artnet" aria-checked="false">Art-Net</button>
+          <button type="button" role="radio" data-protocol="sacn" aria-checked="false">sACN</button>
+        </div>
         <label class="dmx-start">
           <span class="field-label">Universe</span>
-          <input type="number" id="hdrDmxUniverse" min="0" max="32767" step="1" inputmode="numeric" aria-label="Art-Net universe">
-          <span class="field-hint">Art-Net</span>
+          <input type="number" id="hdrDmxUniverse" min="0" max="63999" step="1" inputmode="numeric" aria-label="Universe">
+          <span class="field-hint" id="hdrDmxUniverseHint"></span>
         </label>
         <label class="dmx-start">
           <span class="field-label">Start address</span>
@@ -464,7 +468,7 @@
     if (b && !b.disabled) sendHdmiSource(Number(b.dataset.input));
   });
 
-  // --- DMX control (Art-Net input; channels are saved on the server) ---
+  // --- DMX control (Art-Net or sACN input; saved on the server) ---
 
   const dmxEl = $('dmx');
   const btnDmx = $('btnDmx');
@@ -478,6 +482,7 @@
     { key: 'blackout', name: 'Blackout', show: (v) => (v >= 128 ? 'On' : 'Off') },
     { key: 'wall', name: 'Wall', show: (v) => ['backdrop', 'Cues', 'Visuals', 'Grid'][Math.min(3, Math.floor(v / 64))] },
   ];
+  const PROTOCOLS = { artnet: { name: 'Art-Net', min: 0, max: 32767 }, sacn: { name: 'sACN', min: 1, max: 63999 } };
   // Full mode: where the rest sits, from the start address
   const FULL_PARTS = [['RGB', 5, 3], ['Visuals', 8, 7], ['Grid', 15, 17], ['Strobe', 32, 4]];
   let dmxError = null;
@@ -528,22 +533,36 @@
     startInput.max = 513 - (d.size || 36);
     if (document.activeElement !== startInput) startInput.value = d.start || '';
     $('hdrDmxStartHint').textContent = d.start ? `Channels ${d.start}-${d.start + d.size - 1}` : '';
+    const protocol = PROTOCOLS[d.protocol] ? d.protocol : 'artnet';
+    const proto = PROTOCOLS[protocol];
+    $('hdrDmxProtocol').querySelectorAll('[data-protocol]').forEach((b) => {
+      b.setAttribute('aria-checked', String(b.dataset.protocol === protocol));
+    });
     const uniInput = $('hdrDmxUniverse');
-    if (document.activeElement !== uniInput) uniInput.value = d.universe ?? 0;
+    uniInput.min = proto.min;
+    uniInput.max = proto.max;
+    if (document.activeElement !== uniInput) uniInput.value = d.universe ?? proto.min;
+    $('hdrDmxUniverseHint').textContent = protocol === 'sacn' ? 'from 1' : 'from 0';
     const status = $('hdrDmxStatus');
     status.classList.toggle('error', !!dmxError);
-    // Art-Net that arrives on other universes, so the right one is easy to find
-    const others = (d.heard || []).filter((h) => h.universe !== (d.universe ?? 0));
+    // DMX that arrives on other universes or the other protocol, so the right one is easy to find
+    const others = (d.heard || []).filter((h) => h.protocol !== protocol || h.universe !== d.universe);
     const heard = others.length
-      ? ` Heard: ${others.map((h) => `universe ${h.universe} from ${h.from}`).join(', ')}.`
+      ? ` Heard: ${others.map((h) => `${PROTOCOLS[h.protocol]?.name ?? h.protocol} universe ${h.universe} from ${h.from}`).join(', ')}.`
       : ' Nothing heard on the network.';
-    status.textContent = dmxError || (on || !enabled ? '' : `Waiting for Art-Net on universe ${d.universe ?? 0}.${heard}`);
+    status.textContent = dmxError || (on || !enabled ? '' : `Waiting for ${proto.name} on universe ${d.universe ?? proto.min}.${heard}`);
   }
 
   $('hdrDmxUniverse').addEventListener('change', (e) => {
     const universe = Math.round(Number(e.target.value));
-    if (Number.isInteger(universe) && universe >= 0 && universe <= 32767 && e.target.value !== '') sendDmxConfig({ universe });
+    const proto = PROTOCOLS[(state.dmx || {}).protocol] ?? PROTOCOLS.artnet;
+    if (Number.isInteger(universe) && universe >= proto.min && universe <= proto.max && e.target.value !== '') sendDmxConfig({ universe });
     else renderDmx();
+  });
+
+  $('hdrDmxProtocol').addEventListener('click', (e) => {
+    const protocol = e.target.closest('[data-protocol]')?.dataset.protocol;
+    if (protocol && protocol !== (state.dmx || {}).protocol) sendDmxConfig({ protocol });
   });
 
   $('hdrDmxMode').addEventListener('click', (e) => {
