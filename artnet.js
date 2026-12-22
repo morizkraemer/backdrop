@@ -17,12 +17,13 @@ function parseArtDmx(msg) {
   return { universe, data: msg.subarray(18, 18 + length) };
 }
 
-// Calls onFrame(universe, data) for every ArtDmx packet; data[0] is channel 1
+// Calls onFrame(universe, data, from) for every ArtDmx packet; data[0] is channel 1,
+// from is the sender's IP address
 function listenArtNet({ onFrame, onError }) {
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  sock.on('message', (msg) => {
+  sock.on('message', (msg, rinfo) => {
     const pkt = parseArtDmx(msg);
-    if (pkt) onFrame(pkt.universe, pkt.data);
+    if (pkt) onFrame(pkt.universe, pkt.data, rinfo.address);
   });
   sock.on('error', (err) => onError?.(err));
   sock.bind(PORT);

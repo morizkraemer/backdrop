@@ -144,4 +144,4 @@ function createGrid({ config, mpv, broadcast }) {
   return { router, enter, release, resetDmx, applyDmx, status };
 }
 
-module.exports = { createGrid, DMX_FUNCTIONS, dot2GridFixture };
+module.exports = { createGrid, DMX_FUNCTIONS, dot2GridFixture, SHAPES, COLS, CELLS };

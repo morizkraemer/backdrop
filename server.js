@@ -14,7 +14,8 @@ const { createMatrix } = require('./hdmi-matrix');
 const { listenArtNet } = require('./artnet');
 const { createRemoteUpload } = require('./remote-upload');
 const { createVisualsLab } = require('./visuals-lab');
-const { createGrid, DMX_FUNCTIONS: gridDmxFunctions } = require('./grid');
+const { createGrid, DMX_FUNCTIONS: gridDmxFunctions, SHAPES: gridShapes, COLS: gridCols, CELLS: gridCells } = require('./grid');
+const gdtf = require('./gdtf');
 const { createStrobe, DMX_FUNCTIONS: strobeDmxFunctions } = require('./strobe');
 const visuals = require('./visuals');
 const { isEps, convertEps } = require('./eps');
@@ -110,6 +111,7 @@ let dmx = {
   configured: config.dmxUniverse !== null,
   receiving: false,
   values: null, // { go, back, brightness, blackout, ...fixture }: 0-255, null for unused functions
+  heard: [], // Art-Net on the network in the last 3 s: [{ universe, from }], to find the desk
 };
 
 function getDiskFree() {
@@ -1430,7 +1432,8 @@ if (matrix) {
   }, 10000);
 }
 
-// DMX control over Art-Net (see setup/DMX.md). The universe comes from .env; the channel
+// DMX control over Art-Net (see setup/DMX.md). The universe is set in the DMX menu
+// (state.dmxConfig.universe, default DMX_UNIVERSE from .env); the channel
 // of each function is set in the UI (state.dmxConfig, defaults from .env), mostly as
 // the start address of a fixture (DMX_FIXTURES). Control: go = next cue, back =
 // previous cue, brightness = LED brightness (0-255 -> 0-100 %); then the Visuals
@@ -1500,7 +1503,23 @@ function getDmxConfig() {
   }));
   // Receiving can be switched off in the header's DMX menu (on unless saved off)
   const enabled = state.getState().dmxConfig?.enabled !== false;
-  return { universe: config.dmxUniverse ?? 0, enabled, channels, fixtures, visuals: lab.slots() };
+  const universe = state.getState().dmxConfig?.universe ?? config.dmxUniverse ?? 0;
+  return { universe, enabled, channels, fixtures, visuals: lab.slots() };
+}
+
+// Every universe and sender seen lately, so the DMX menu can show where the desk
+// actually sends when nothing arrives on the chosen universe
+const dmxHeard = new Map(); // `${universe} ${from}` -> { universe, from, at }
+function noteDmxSender(universe, from) {
+  const key = `${universe} ${from}`;
+  const known = dmxHeard.has(key);
+  dmxHeard.set(key, { universe, from, at: Date.now() });
+  if (!known) setDmx({ heard: heardList() });
+}
+function heardList() {
+  return [...dmxHeard.values()]
+    .sort((a, b) => a.universe - b.universe || a.from.localeCompare(b.from))
+    .map(({ universe, from }) => ({ universe, from }));
 }
 
 function setDmx(patch) {
@@ -1512,7 +1531,8 @@ function setDmx(patch) {
   }, DMX_UI_MS);
 }
 
-function handleDmxFrame(universe, data) {
+function handleDmxFrame(universe, data, from) {
+  if (from) noteDmxSender(universe, from);
   const { universe: want, enabled, channels } = getDmxConfig();
   if (!enabled || universe !== want) return;
   dmxLastPacket = Date.now();
@@ -1556,6 +1576,11 @@ setInterval(() => {
     grid.resetDmx();
     strobe.resetDmx();
   }
+  let gone = false;
+  for (const [key, h] of dmxHeard) {
+    if (Date.now() - h.at > DMX_TIMEOUT_MS) { dmxHeard.delete(key); gone = true; }
+  }
+  if (gone) setDmx({ heard: heardList() });
 }, 1000);
 
 if (dmx.configured) {
@@ -1581,17 +1606,49 @@ app.post('/api/dmx/desk', (req, res) => {
   res.json({ ok: true });
 });
 
+// GDTF fixture types for desks that load GDTF (gdtf.js); the dot2 uses the XML files
+const GDTF_FIXTURES = {
+  control: () => gdtf.controlFixture(),
+  visuals: () => gdtf.visualsFixture(lab.slots()),
+  grid: () => gdtf.gridFixture({ shapes: gridShapes, cols: gridCols, count: gridCells }),
+  strobe: () => gdtf.strobeFixture(),
+};
+app.get('/api/dmx/gdtf/:fixture.gdtf', (req, res) => {
+  const make = GDTF_FIXTURES[req.params.fixture];
+  if (!make) return res.status(404).json({ error: `fixture must be ${Object.keys(GDTF_FIXTURES).join(', ')}` });
+  res.attachment(`backdrop@${req.params.fixture[0].toUpperCase()}${req.params.fixture.slice(1)}.gdtf`);
+  res.type('application/zip');
+  res.send(gdtf.gdtf(make()));
+});
+
 // Channels 1-512, or 0 for unused
 app.put('/api/dmx', (req, res) => {
   if (!dmx.configured) return res.status(501).json({ error: 'DMX is disabled (DMX_UNIVERSE is empty)' });
   const cur = getDmxConfig();
   const channels = { ...cur.channels };
-  const { enabled } = req.body ?? {};
+  const { enabled, universe } = req.body ?? {};
   if (enabled !== undefined && typeof enabled !== 'boolean') {
     return res.status(400).json({ error: 'enabled must be true or false' });
   }
+  // Art-Net port address: 0-32767 (Net, Sub-Net and Universe in one number)
+  if (universe !== undefined && !(Number.isInteger(universe) && universe >= 0 && universe <= 32767)) {
+    return res.status(400).json({ error: 'Universe must be 0-32767' });
+  }
+  // All fixtures one after another from a start address (default 1), in the
+  // order Control, Visuals, Grid, Strobe: one universe just for backdrop
+  if (req.body?.layout !== undefined && req.body.layout !== 'pack') {
+    return res.status(400).json({ error: 'layout must be pack' });
+  }
+  if (req.body?.layout === 'pack') {
+    const start = req.body.start ?? 1;
+    const total = DMX_FUNCTIONS.length;
+    if (!Number.isInteger(start) || start < 1 || start > 513 - total) {
+      return res.status(400).json({ error: `Start must be 1-${513 - total} (backdrop uses ${total} channels)` });
+    }
+    DMX_FUNCTIONS.forEach((fn, i) => { channels[fn] = start + i; });
+  }
   // A start address patches a whole fixture there, like on the desk
-  if (req.body?.start !== undefined) {
+  if (req.body?.layout === undefined && req.body?.start !== undefined) {
     const fns = DMX_FIXTURES[req.body.fixture];
     if (!fns) return res.status(400).json({ error: `fixture must be ${Object.keys(DMX_FIXTURES).join(', ')}` });
     const start = req.body.start;
@@ -1609,7 +1666,7 @@ app.put('/api/dmx', (req, res) => {
     }
     channels[fn] = ch;
   }
-  state.updateState({ dmxConfig: { channels, enabled: enabled ?? cur.enabled } });
+  state.updateState({ dmxConfig: { channels, enabled: enabled ?? cur.enabled, universe: universe ?? cur.universe } });
   dmxLast = null;
   lab.resetDmx();
   grid.resetDmx();

@@ -1,6 +1,8 @@
 # DMX control (Art-Net)
 
-backdrop listens for Art-Net on UDP port 6454. The universe is set once in .env (`DMX_UNIVERSE`) and must match the universe the node sends. On the desk, backdrop is three fixtures, each patched from its own start address. Set the address in backdrop: the Control fixture in the DMX menu in backdrop's header, the Visuals fixture in the Visuals lab's DMX panel, the Grid fixture on the Grid page. Single channels can still be moved there, and a channel left empty is unused. Everything is saved in state.json.
+backdrop listens for Art-Net on UDP port 6454, from any sender: a desk on the same network sends straight to it (broadcast or unicast to the box), no node needed. Set the universe in the DMX menu in backdrop's header (Art-Net numbering, from 0; `DMX_UNIVERSE` in .env is only the default, and empty switches DMX off). While nothing arrives on that universe, the menu lists the universes and senders it does hear, so a desk that counts universes from 1 is easy to spot. On the desk, backdrop is three fixtures, each patched from its own start address. Set the address in backdrop: the Control fixture in the DMX menu in backdrop's header, the Visuals fixture in the Visuals lab's DMX panel, the Grid fixture on the Grid page. Single channels can still be moved there, and a channel left empty is unused. Everything is saved in state.json.
+
+**Patch all from channel 1** in the DMX menu lays the four fixtures out one after another on their own universe: Control 1-4, Visuals 5-14, Grid 15-34, Strobe 35-38. Patch them at the same addresses on the desk.
 
 Each channel only takes over once its fader moves, so the web UI can still set things while the desk's faders rest. When Art-Net stops for 3 s, everything goes back to neutral, and the next packet only records the fader positions again.
 
@@ -48,7 +50,7 @@ The Grid page has its own **Virtual desk**: shape, colour, and click cells on an
 
 ### Strobe fixture (4 channels)
 
-A white strobe and a black strobe over whatever the wall shows (cues, visuals, grid), as an OSD layer in mpv, in an even rhythm. Not while the wall is blacked out. Starts at channel 498 (`DMX_STROBE_ADDRESS`, 0 = unused); there is no dot2 file yet, patch four generic dimmers.
+A white strobe and a black strobe over whatever the wall shows (cues, visuals, grid), as an OSD layer in mpv, in an even rhythm. Not while the wall is blacked out. Starts at channel 498 (`DMX_STROBE_ADDRESS`, 0 = unused) until it is patched in the DMX menu. There is a GDTF file; on the dot2, patch four generic dimmers.
 
 | Ch | Function | Values |
 |----|----------|--------|
@@ -58,6 +60,32 @@ A white strobe and a black strobe over whatever the wall shows (cues, visuals, g
 | 4 | Black strobe rate | 0-255 = 1-12 cuts a second |
 
 When both are up, the white strobe wins.
+
+### GDTF fixture types
+
+For desks that load GDTF (grandMA3, onPC included, and most current desks and visualisers), the DMX menu links one GDTF file per fixture: `/api/dmx/gdtf/control.gdtf`, `visuals.gdtf`, `grid.gdtf`, `strobe.gdtf` (manufacturer "backdrop"). Download the Visuals one again after adding visuals, so the names stay current. The dot2 can't load GDTF; it keeps its own files below.
+
+| Fixture | Channel | GDTF attribute | Function |
+|---|---|---|---|
+| Control | 1 | Control1 (sets Rest / GO) | GO |
+| Control | 2 | Control2 (sets Rest / BACK) | BACK |
+| Control | 3 | Dimmer | Brightness |
+| Control | 4 | Control3 (sets Off / Blackout) | Blackout |
+| Visuals | 1 | Effects1 (one set per visual, 0 = Keep) | Visual select |
+| Visuals | 2-4 | ColorAdd_R, _G, _B | Red, green, blue |
+| Visuals | 5 | Effects1Adjust4 | Colour (second colour) |
+| Visuals | 6 | Effects1Rate | Speed |
+| Visuals | 7 | Shutter1, Shutter1Strobe from 10 (1-20 Hz) | Strobe |
+| Visuals | 8-10 | Effects1Adjust1-3 | Control 1-3 |
+| Grid | 1 | Effects1 (sets Square, Circle, Triangle, Fresnel) | Shape |
+| Grid | 2-4 | ColorAdd_R, _G, _B | Red, green, blue |
+| Grid | 5-20 | Dimmer of geometries Cell 1-16 (subfixtures) | Cell 1-16 |
+| Strobe | 1 | Shutter1 | White strobe intensity |
+| Strobe | 2 | Shutter1Strobe (1-12 Hz) | White strobe rate |
+| Strobe | 3 | Shutter2 | Black strobe intensity |
+| Strobe | 4 | Shutter2Strobe (1-12 Hz) | Black strobe rate |
+
+GO, BACK and Blackout sit on Control attributes and the strobes on Shutter, so a desk's "Full" or grand master never fires them; it only moves Brightness and the Grid cells.
 
 ### dot2 fixture types
 

@@ -183,7 +183,7 @@ a.btn-led:hover {
 
 .dmx-start {
   display: grid;
-  grid-template-columns: auto 72px 1fr;
+  grid-template-columns: 92px 72px 1fr;
   align-items: center;
   gap: 10px;
   font-size: 13px;
@@ -2510,4 +2510,8 @@ body.cue-touch-dragging {
 .wall-tabs a[aria-current="page"] {
   background: var(--live);
   color: var(--live-ink);
+}
+
+.dmx-pack {
+  justify-content: center;
 }
