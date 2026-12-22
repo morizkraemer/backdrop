@@ -496,7 +496,7 @@ highlights.start();
       ...(onVisuals ? { wallMode: 'visuals' } : {}),
     });
   }
-  // A restart goes back to the cue list
+  // A restart keeps the wall's tab (state.js) but drops a highlight
   if (!WALL_MODES.includes(state.getState().wallMode)) state.updateState({ wallMode: 'cues' });
   state.updateState({ highlightOnWall: null });
 }

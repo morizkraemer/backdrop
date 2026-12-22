@@ -25,6 +25,10 @@ function load(statePath) {
       currentCueIndex: typeof parsed.currentCueIndex === 'number' ? parsed.currentCueIndex : -1,
       playlistLoop: typeof parsed.playlistLoop === 'boolean' ? parsed.playlistLoop : false,
       dmxConfig: parsed.dmxConfig ?? null,
+      // Which tab has the wall (server.js setWallMode), so a restart (every
+      // deploy) comes back to it instead of the cue list. A highlight doesn't
+      // survive a restart (server.js clears highlightOnWall).
+      ...(typeof parsed.wallMode === 'string' ? { wallMode: parsed.wallMode } : {}),
     };
   } catch (err) {
     if (err.code === 'ENOENT') return { ...DEFAULT_STATE };
