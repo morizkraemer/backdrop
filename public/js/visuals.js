@@ -459,11 +459,13 @@ $('btnNew').addEventListener('click', () => {
 
 // --- DMX fixture channels ---
 
+// The fixture's channels the visuals follow (fixture.js): the shared RGB, then
+// the visuals' own, in channel order
 const DMX_FUNCTIONS = [
-  { key: 'visual', name: 'Visual select', show: (v) => slotName(v) },
   { key: 'red', name: 'Red', show: pct },
   { key: 'green', name: 'Green', show: pct },
   { key: 'blue', name: 'Blue', show: pct },
+  { key: 'visual', name: 'Visual select', show: (v) => slotName(v) },
   { key: 'colour', name: 'Colour', show: pct },
   { key: 'speed', name: 'Speed', show: pct },
   { key: 'strobe', name: 'Strobe', show: (v) => (v < 10 ? 'Off' : `${(1 + ((v - 10) * 19) / 245).toFixed(1)} Hz`) },
@@ -479,8 +481,8 @@ function slotName(v) {
   return s ? s.name : '—';
 }
 
-$('dmxChannels').insertAdjacentHTML('beforeend', DMX_FUNCTIONS.map((fn) => `<div class="dmx-ch">
-  <input type="number" data-fn="${fn.key}" min="0" max="512" step="1" inputmode="numeric" placeholder="off" aria-label="${fn.name} channel">
+$('dmxChannels').insertAdjacentHTML('beforeend', DMX_FUNCTIONS.map((fn) => `<div class="dmx-ch" data-fn="${fn.key}">
+  <span class="dmx-num"></span>
   <span class="dmx-name">${fn.name}</span>
   <span class="dmx-bar"><span></span></span>
   <span class="dmx-val">—</span>
@@ -494,48 +496,23 @@ function renderDmx() {
   $('dmxState').textContent = !d.configured ? 'Off' : on ? 'Receiving' : 'No signal';
   $('dmxState').classList.toggle('on', on);
   DMX_FUNCTIONS.forEach((fn) => {
-    const input = $('dmxChannels').querySelector(`input[data-fn="${fn.key}"]`);
-    const row = input.closest('.dmx-ch');
+    const row = $('dmxChannels').querySelector(`[data-fn="${fn.key}"]`);
     const ch = d.channels?.[fn.key] || 0;
-    input.disabled = !d.configured;
-    if (document.activeElement !== input) input.value = ch || '';
+    row.querySelector('.dmx-num').textContent = ch || '—';
     const v = on && ch ? d.values?.[fn.key] : null;
     row.classList.toggle('unused', !ch);
     row.querySelector('.dmx-bar span').style.width = `${v == null ? 0 : (v * 100) / 255}%`;
     row.querySelector('.dmx-val').textContent = v == null ? '—' : fn.show(v);
   });
-  const vis = d.fixtures?.visuals;
-  const startInput = $('dmxStart');
-  startInput.disabled = !d.configured;
-  if (document.activeElement !== startInput) startInput.value = vis?.start || '';
-  $('dmxStartHint').textContent = vis?.start
-    ? `Uses channels ${vis.start}-${vis.start + vis.size - 1}`
-    : d.configured ? 'Channels set one by one' : '';
+  $('dmxStartHint').textContent = !d.configured ? ''
+    : d.mode === 'basic' ? 'The backdrop fixture is patched in Basic mode, without the visuals. Switch it to Full in the DMX menu.'
+      : `Part of the backdrop fixture at channel ${d.start} (Full), set in the DMX menu.`;
   const status = $('dmxStatus');
   status.classList.toggle('error', !!dmxError);
   status.textContent = dmxError
     || (!d.configured ? 'DMX is off on this server (DMX_UNIVERSE is empty).'
       : on ? '' : `Waiting for Art-Net on universe ${d.universe ?? 0}`);
 }
-
-$('dmxStart').addEventListener('change', (e) => {
-  const start = Math.round(Number(e.target.value));
-  if (!start) return renderDmx();
-  dmxError = null;
-  api('PUT', '/dmx', { fixture: 'visuals', start })
-    .catch((err) => { dmxError = err.message; })
-    .finally(renderDmx);
-});
-
-$('dmxChannels').addEventListener('change', (e) => {
-  const input = e.target.closest('input[data-fn]');
-  if (!input) return;
-  const ch = Math.max(0, Math.min(512, Math.round(Number(input.value) || 0)));
-  dmxError = null;
-  api('PUT', '/dmx', { channels: { [input.dataset.fn]: ch } })
-    .catch((err) => { dmxError = err.message; })
-    .finally(renderDmx);
-});
 
 // --- virtual desk: the fixture's faders in the page (POST /api/dmx/desk) ---
 

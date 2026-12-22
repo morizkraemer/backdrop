@@ -56,7 +56,7 @@
 
         <details class="lab-panel lab-desk" id="deskPanel">
           <summary class="field-label">Virtual desk</summary>
-          <span class="field-hint">Plays the dot2 fixtures from here, to try them without the desk. Brightness sets the real LED wall brightness, Blackout fades the wall to black until pressed again, and GO or BACK takes the wall back to the cues. Close this to hand back to the desk.</span>
+          <span class="field-hint">Plays the backdrop fixture from here, to try them without the desk. Brightness sets the real LED wall brightness, Blackout fades the wall to black until pressed again, and GO or BACK takes the wall back to the cues. Close this to hand back to the desk.</span>
           <div class="lab-desk-top">
             <button type="button" class="lab-btn" id="deskBack">BACK</button>
             <button type="button" class="lab-btn lab-btn-live" id="deskGo">GO</button>
@@ -83,21 +83,17 @@
       <aside class="lab-dmx" aria-label="DMX fixture">
         <div class="lab-panel">
           <div class="field-row">
-            <span class="field-label">Visuals fixture</span>
+            <span class="field-label">Visuals channels</span>
             <span class="dmx-state" id="dmxState"></span>
           </div>
-          <label class="dmx-start">
-            <span class="field-label">Start address</span>
-            <input type="number" id="dmxStart" min="1" max="512" step="1" inputmode="numeric" placeholder="—" aria-label="Visuals fixture start address">
-            <span class="field-hint" id="dmxStartHint"></span>
-          </label>
+          <span class="field-hint" id="dmxStartHint"></span>
           <div class="dmx-channels" id="dmxChannels">
             <div class="dmx-ch dmx-ch-head"><span>Channel</span><span>Function</span><span></span><span>Value</span></div>
           </div>
           <div class="led-status" id="dmxStatus"></div>
-          <a class="lab-btn lab-download" href="/api/visuals/dot2.xml" download>Download Visuals fixture (dot2)</a>
-          <a class="lab-btn lab-download" href="/api/visuals/dot2-control.xml" download>Download Control fixture (dot2)</a>
-          <span class="field-hint">Two fixtures for the dot2: Control (GO, BACK, Brightness; its address is set in backdrop's DMX menu) and Visuals (set here). Patch Visuals at the start address and its channels follow on. Each channel takes over once its fader moves. Full map in setup/DMX.md.</span>
+          <a class="lab-btn lab-download" href="/api/dmx/dot2/full.xml" download>Download backdrop fixture (dot2, Full)</a>
+          <a class="lab-btn lab-download" href="/api/dmx/backdrop.gdtf" download>Download backdrop fixture (GDTF)</a>
+          <span class="field-hint">The visuals are part of the one backdrop fixture, in its Full mode; its start address and mode are set in backdrop's DMX menu. The visuals are named on the select channel, so download it again after adding visuals. Each channel takes over once its fader moves. Full map in setup/DMX.md.</span>
         </div>
       </aside>
     </main>

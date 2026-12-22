@@ -1,7 +1,8 @@
 /**
  * The Grid (setup/DMX.md): an 8x2 grid of lights on the LED wall, drawn by an
- * mpv shader (grid/lights.glsl) and played from the desk's Grid fixture: Shape
- * (square, circle, triangle, Fresnel), one RGB colour and a dimmer per cell.
+ * mpv shader (grid/lights.glsl) and played from the Grid channels of the
+ * backdrop fixture (fixture.js): Shape (square, circle, triangle, Fresnel), the
+ * fixture's RGB (shared with the visuals) and a dimmer per cell.
  * It's on the wall while the wall mode is Grid (server.js setWallMode). Without
  * the desk every cell shows full white squares; with it the cells follow the
  * fixture exactly.
@@ -9,7 +10,6 @@
 const express = require('express');
 const path = require('path');
 const visuals = require('./visuals');
-const { maFixtureType, dmxChannel, dmxSet } = require('./visuals-lab');
 
 const FILE = path.join(__dirname, 'grid', 'lights.glsl');
 const COLS = 8;
@@ -17,7 +17,8 @@ const ROWS = 2;
 const CELLS = COLS * ROWS;
 const SHAPES = ['Square', 'Circle', 'Triangle', 'Fresnel'];
 const CELL_FNS = Array.from({ length: CELLS }, (_, i) => `cell${i + 1}`);
-const DMX_FUNCTIONS = ['shape', 'grid_red', 'grid_green', 'grid_blue', ...CELL_FNS];
+// The Grid's own channels; its colour is the fixture's shared RGB (red, green, blue)
+const DMX_FUNCTIONS = ['shape', ...CELL_FNS];
 
 const NEUTRAL = {
   shape: 0,
@@ -29,20 +30,6 @@ const NEUTRAL = {
 
 // Shape 0-63 square, 64-127 circle, 128-191 triangle, 192-255 Fresnel
 const shapeOf = (v) => Math.min(SHAPES.length - 1, Math.floor(v / 64));
-
-// The Grid fixture for the dot2: Shape, RGB, then 16 cells as subfixtures
-function dot2GridFixture() {
-  return maFixtureType('Grid', [
-    dmxChannel(1, 'GOBO1', 'GOBO', 'GOBO', SHAPES.map((name, i) => dmxSet(name, i * 64, i * 64 + 63))),
-    dmxChannel(2, 'COLORRGB1', 'RGB', 'COLOR'),
-    dmxChannel(3, 'COLORRGB2', 'RGB', 'COLOR'),
-    dmxChannel(4, 'COLORRGB3', 'RGB', 'COLOR'),
-  ], {
-    name: 'Cell',
-    count: CELLS,
-    channel: dmxChannel(1, 'DIM', 'DIMMER', 'DIMMER', [dmxSet('Closed', 0, 0), dmxSet('Open', 255, 255)]),
-  });
-}
 
 function createGrid({ config, mpv, broadcast }) {
   const cacheDir = path.resolve(config.uploadsDir, '.visuals');
@@ -98,16 +85,16 @@ function createGrid({ config, mpv, broadcast }) {
     broadcast();
   }
 
-  // values/prev: { shape, grid_red, ..., cell16 } 0-255 or null for unused; the
+  // values/prev: { shape, red, green, blue, cell1, ... } 0-255 or null for unused; the
   // grid follows every channel that's patched, only while it's on the wall
   function applyDmx(dmx) {
     if (!active) return;
     const next = { ...values };
     const level = (fn) => dmx[fn] / 255;
     if (dmx.shape !== null) next.shape = shapeOf(dmx.shape);
-    if (dmx.grid_red !== null) next.red = level('grid_red');
-    if (dmx.grid_green !== null) next.green = level('grid_green');
-    if (dmx.grid_blue !== null) next.blue = level('grid_blue');
+    for (const c of ['red', 'green', 'blue']) {
+      if (dmx[c] !== null && dmx[c] !== undefined) next[c] = level(c);
+    }
     CELL_FNS.forEach((fn, i) => {
       if (dmx[fn] !== null) next[`c${i + 1}`] = level(fn);
     });
@@ -135,13 +122,7 @@ function createGrid({ config, mpv, broadcast }) {
     res.json({ cols: COLS, rows: ROWS, shapes: SHAPES, preview: visuals.buildPreview(parsed, width, height) });
   });
 
-  router.get('/dot2.xml', (req, res) => {
-    res.type('application/xml');
-    res.attachment('backdrop_grid.xml');
-    res.send(dot2GridFixture());
-  });
-
   return { router, enter, release, resetDmx, applyDmx, status };
 }
 
-module.exports = { createGrid, DMX_FUNCTIONS, dot2GridFixture, SHAPES, COLS, CELLS };
+module.exports = { createGrid, DMX_FUNCTIONS, SHAPES, COLS, CELLS };

@@ -1,7 +1,7 @@
 /**
- * GDTF fixture types for backdrop's desk fixtures (setup/DMX.md): Control,
- * Visuals, Grid and Strobe, for desks that load GDTF (grandMA3 and others). The
- * dot2 can't: it keeps its own XML files (visuals-lab.js maFixtureType).
+ * The GDTF fixture type of the backdrop fixture (fixture.js, setup/DMX.md), with
+ * both its modes (Full, Basic), for desks that load GDTF (grandMA3 and others).
+ * The dot2 can't: it gets its own XML files (fixture.js dot2Fixture).
  *
  * A .gdtf file is a zip with description.xml (GDTF 1.2). Each function sits on
  * the nearest standard GDTF attribute, so a desk files it in a familiar feature
@@ -23,25 +23,25 @@ const ATTRIBUTES = {
   Effects1Adjust2: { pretty: 'FX1 Adjust2', feature: 'Beam.Beam' },
   Effects1Adjust3: { pretty: 'FX1 Adjust3', feature: 'Beam.Beam' },
   Effects1Adjust4: { pretty: 'FX1 Adjust4', feature: 'Beam.Beam' },
+  Effects2: { pretty: 'FX2', feature: 'Beam.Beam' },
   Shutter1: { pretty: 'Sh1', feature: 'Beam.Beam' },
   Shutter1Strobe: { pretty: 'Strobe1', feature: 'Beam.Beam', main: 'Shutter1', unit: 'Frequency' },
   Shutter2: { pretty: 'Sh2', feature: 'Beam.Beam' },
   Shutter2Strobe: { pretty: 'Strobe2', feature: 'Beam.Beam', main: 'Shutter2', unit: 'Frequency' },
+  Shutter3: { pretty: 'Sh3', feature: 'Beam.Beam' },
+  Shutter3Strobe: { pretty: 'Strobe3', feature: 'Beam.Beam', main: 'Shutter3', unit: 'Frequency' },
   Control1: { pretty: 'Ctrl1', feature: 'Control.Control' },
   Control2: { pretty: 'Ctrl2', feature: 'Control.Control' },
   Control3: { pretty: 'Ctrl3', feature: 'Control.Control' },
+  Control4: { pretty: 'Ctrl4', feature: 'Control.Control' },
 };
 
-// Fixed ids, so a desk sees a downloaded file again as the same fixture type
-const IDS = {
-  Control: '6F3B2C1A-4D5E-4F60-9A1B-2C3D4E5F6071',
-  Visuals: '6F3B2C1A-4D5E-4F60-9A1B-2C3D4E5F6072',
-  Grid: '6F3B2C1A-4D5E-4F60-9A1B-2C3D4E5F6073',
-  Strobe: '6F3B2C1A-4D5E-4F60-9A1B-2C3D4E5F6074',
-};
+// A fixed id, so a desk sees a downloaded file again as the same fixture type
+// (the four separate fixtures before it used ...6071-6074)
+const FIXTURE_ID = '6F3B2C1A-4D5E-4F60-9A1B-2C3D4E5F6075';
 
 const IDENTITY = '{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}';
-const at = (x, y, z = 0) => `{1,0,0,${x}}{0,1,0,${y}}{0,0,1,${z}}{0,0,0,1}`;
+const at3 = (x, y, z = 0) => `{1,0,0,${x}}{0,1,0,${y}}{0,0,1,${z}}{0,0,0,1}`;
 
 /**
  * One channel function (a DMX range with one attribute):
@@ -99,30 +99,41 @@ function attributeDefinitions(used) {
 }
 
 /**
- * description.xml for one fixture type. channels: [{ offset, functions }] on the
- * body; cells (Grid): { count, cols, offset, functions } adds count cell
- * geometries of one channel each right after the body's channels, which a desk
- * shows as subfixtures.
+ * description.xml for one fixture type with several DMX modes. Each mode:
+ * { name, channels: [{ offset, functions }] on the body, cells }. cells (the
+ * Grid): { count, at, functions } puts count cell geometries of one channel
+ * each from DMX offset at, which a desk shows as subfixtures; geometry.cells
+ * ({ count, cols }) lays them out like on the wall.
  */
-function description({ name, about, channels, cells = null }) {
-  const body = channels.map((c) => ({ ...c, geometry: 'Body' }));
-  const all = [...body, ...(cells ? [{ offset: 1, geometry: 'Cell', functions: cells.functions }] : [])];
-  const used = [...new Set(all.flatMap((c) => c.functions.map((f) => f.attribute)))]
+function description({ name, about, modes, cells = null }) {
+  const modeChannels = modes.map((m) => [
+    ...m.channels.map((c) => ({ ...c, geometry: 'Body' })),
+    ...(m.cells ? [{ offset: 1, geometry: 'Cell', functions: m.cells.functions }] : []),
+  ]);
+  const used = [...new Set(modeChannels.flat().flatMap((c) => c.functions.map((f) => f.attribute)))]
     .sort((a, b) => Object.keys(ATTRIBUTES).indexOf(a) - Object.keys(ATTRIBUTES).indexOf(b));
-  const size = channels.length + (cells ? cells.count : 0);
-  // Cells sit in rows like on the wall, 0.25 m apart, row 1 on top
+  // Cells sit in rows like on the wall, 0.25 m apart, row 1 on top. Their DMX
+  // offset is the one of the mode with cells (only Full has them).
+  const at = modes.find((m) => m.cells)?.cells.at;
   const refs = cells ? Array.from({ length: cells.count }, (_, i) => {
     const x = ((i % cells.cols) - (cells.cols - 1) / 2) * 0.25;
     const z = -Math.floor(i / cells.cols) * 0.25;
     return `
-        <GeometryReference Name="Cell ${i + 1}" Geometry="Cell" Position="${at(x, 0, z)}">
-          <Break DMXOffset="${channels.length + 1 + i}" DMXBreak="1"/>
+        <GeometryReference Name="Cell ${i + 1}" Geometry="Cell" Position="${at3(x, 0, z)}">
+          <Break DMXOffset="${at + i}" DMXBreak="1"/>
         </GeometryReference>`;
   }).join('') : '';
   const width = cells ? cells.cols * 0.25 : 0.4;
+  const dmxModes = modes.map((m, i) => `
+      <DMXMode Name="${esc(m.name)}" Geometry="Body">
+        <DMXChannels>${modeChannels[i].map(channelXml).join('')}
+        </DMXChannels>
+        <Relations/>
+        <FTMacros/>
+      </DMXMode>`).join('');
   return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <GDTF DataVersion="1.2">
-  <FixtureType Name="${esc(name)}" ShortName="${esc(name)}" LongName="backdrop ${esc(name)}" Manufacturer="backdrop" Description="${esc(about)}" FixtureTypeID="${IDS[name]}" Thumbnail="" RefFT="" CanHaveChildren="Yes">${attributeDefinitions(used)}
+  <FixtureType Name="${esc(name)}" ShortName="${esc(name)}" LongName="${esc(name)}" Manufacturer="backdrop" Description="${esc(about)}" FixtureTypeID="${FIXTURE_ID}" Thumbnail="" RefFT="" CanHaveChildren="Yes">${attributeDefinitions(used)}
     <Wheels/>
     <PhysicalDescriptions/>
     <Models>
@@ -134,16 +145,10 @@ function description({ name, about, channels, cells = null }) {
       </Geometry>${cells ? `
       <Geometry Name="Cell" Model="Cell" Position="${IDENTITY}"/>` : ''}
     </Geometries>
-    <DMXModes>
-      <DMXMode Name="${size}ch" Geometry="Body">
-        <DMXChannels>${all.map(channelXml).join('')}
-        </DMXChannels>
-        <Relations/>
-        <FTMacros/>
-      </DMXMode>
+    <DMXModes>${dmxModes}
     </DMXModes>
     <Revisions>
-      <Revision Text="Made by backdrop" Date="2026-12-21T12:00:00" UserID="0" ModifiedBy="backdrop"/>
+      <Revision Text="Made by backdrop" Date="2026-12-22T12:00:00" UserID="0" ModifiedBy="backdrop"/>
     </Revisions>
     <FTPresets/>
     <Protocols/>
@@ -152,71 +157,55 @@ function description({ name, about, channels, cells = null }) {
 `;
 }
 
-// --- The fixtures (same channel order as server.js DMX_FIXTURES) ---
+// --- The fixture (same channel order as fixture.js FUNCTIONS) ---
 
 const ONOFF = (off, on) => [set(off, 0), set(on, 128)];
-const dimmer = (offset) => ({ offset, functions: [fn('Dimmer', 'Dimmer', 0, { sets: [set('Closed', 0), set('Open', 255)] })] });
-const rgb = (offset) => ['R', 'G', 'B'].map((c, i) => ({
-  offset: offset + i, functions: [fn(c === 'R' ? 'Red' : c === 'G' ? 'Green' : 'Blue', `ColorAdd_${c}`)],
+const rgb = (offset) => ['Red', 'Green', 'Blue'].map((c, i) => ({
+  offset: offset + i, functions: [fn(c, `ColorAdd_${c[0]}`)],
 }));
 
-function controlFixture() {
+/**
+ * slots: [{ value, name }] from the Visuals lab, value = first DMX value of each
+ * visual; shapes: the Grid's shape names, 64 values each; wall: the Wall
+ * channel's range names, 64 values each; cols, count: the Grid's cells
+ */
+function backdropFixture({ slots, shapes, wall, cols, count }) {
+  const control = [
+    { offset: 1, functions: [fn('GO', 'Control1', 0, { sets: ONOFF('Rest', 'GO') })] },
+    { offset: 2, functions: [fn('BACK', 'Control2', 0, { sets: ONOFF('Rest', 'BACK') })] },
+    { offset: 3, functions: [fn('Brightness', 'Dimmer', 0, { sets: [set('Closed', 0), set('Open', 255)] })] },
+    { offset: 4, functions: [fn('Blackout', 'Control3', 0, { sets: ONOFF('Off', 'Blackout') })] },
+  ];
+  const cellsAt = 17;
+  const full = [
+    ...control,
+    { offset: 5, functions: [fn('Wall', 'Control4', 0, { sets: wall.map((w, i) => set(w, i * 64)) })] },
+    ...rgb(6),
+    { offset: 9, functions: [fn('Visual', 'Effects1', 0, { sets: [set('Keep', 0), ...slots.map((s) => set(s.name, s.value))] })] },
+    { offset: 10, functions: [fn('Colour 2', 'Effects1Adjust4')] },
+    { offset: 11, functions: [fn('Speed', 'Effects1Rate')] },
+    { offset: 12, functions: [
+      fn('Open', 'Shutter1', 0, { phys: [0, 0] }),
+      fn('Visual strobe', 'Shutter1Strobe', 10, { phys: [1, 20] }),
+    ] },
+    { offset: 13, functions: [fn('Control 1', 'Effects1Adjust1')] },
+    { offset: 14, functions: [fn('Control 2', 'Effects1Adjust2')] },
+    { offset: 15, functions: [fn('Control 3', 'Effects1Adjust3')] },
+    { offset: 16, functions: [fn('Shape', 'Effects2', 0, { sets: shapes.map((s, i) => set(s, i * 64)) })] },
+    { offset: cellsAt + count, functions: [fn('White strobe', 'Shutter2', 0, { sets: [set('Off', 0), set('On', 1)] })] },
+    { offset: cellsAt + count + 1, functions: [fn('White rate', 'Shutter2Strobe', 0, { phys: [1, 12] })] },
+    { offset: cellsAt + count + 2, functions: [fn('Black strobe', 'Shutter3', 0, { sets: [set('Off', 0), set('On', 1)] })] },
+    { offset: cellsAt + count + 3, functions: [fn('Black rate', 'Shutter3Strobe', 0, { phys: [1, 12] })] },
+  ];
+  const size = full.length + count;
   return description({
-    name: 'Control',
-    about: 'backdrop LED wall: GO, BACK, wall brightness, blackout',
-    channels: [
-      { offset: 1, functions: [fn('GO', 'Control1', 0, { sets: ONOFF('Rest', 'GO') })] },
-      { offset: 2, functions: [fn('BACK', 'Control2', 0, { sets: ONOFF('Rest', 'BACK') })] },
-      { offset: 3, functions: [fn('Brightness', 'Dimmer', 0, { sets: [set('Closed', 0), set('Open', 255)] })] },
-      { offset: 4, functions: [fn('Blackout', 'Control3', 0, { sets: ONOFF('Off', 'Blackout') })] },
+    name: 'backdrop',
+    about: `backdrop LED wall: Full (${size} ch) plays cues, visuals, the ${cols}x${count / cols} Grid and the strobe; Basic (4 ch) only GO, BACK, brightness, blackout`,
+    modes: [
+      { name: `Full ${size}ch`, channels: full, cells: { at: cellsAt, functions: [fn('Dimmer', 'Dimmer', 0, { sets: [set('Closed', 0), set('Open', 255)] })] } },
+      { name: 'Basic 4ch', channels: control },
     ],
-  });
-}
-
-// slots: [{ value, name }] from the Visuals lab, value = first DMX value of each visual
-function visualsFixture(slots) {
-  return description({
-    name: 'Visuals',
-    about: 'backdrop live visuals: select, RGB, second colour, speed, strobe, Control 1-3',
-    channels: [
-      { offset: 1, functions: [fn('Visual', 'Effects1', 0, { sets: [set('Keep', 0), ...slots.map((s) => set(s.name, s.value))] })] },
-      ...rgb(2),
-      { offset: 5, functions: [fn('Colour 2', 'Effects1Adjust4')] },
-      { offset: 6, functions: [fn('Speed', 'Effects1Rate')] },
-      { offset: 7, functions: [
-        fn('Open', 'Shutter1', 0, { phys: [0, 0] }),
-        fn('Strobe', 'Shutter1Strobe', 10, { phys: [1, 20] }),
-      ] },
-      { offset: 8, functions: [fn('Control 1', 'Effects1Adjust1')] },
-      { offset: 9, functions: [fn('Control 2', 'Effects1Adjust2')] },
-      { offset: 10, functions: [fn('Control 3', 'Effects1Adjust3')] },
-    ],
-  });
-}
-
-// shapes: names of the Shape ranges, 64 values each
-function gridFixture({ shapes, cols, count }) {
-  return description({
-    name: 'Grid',
-    about: `backdrop Grid: ${cols}x${count / cols} lights on the wall, one colour, a dimmer per cell`,
-    channels: [
-      { offset: 1, functions: [fn('Shape', 'Effects1', 0, { sets: shapes.map((s, i) => set(s, i * 64)) })] },
-      ...rgb(2),
-    ],
-    cells: { count, cols, functions: dimmer(1).functions },
-  });
-}
-
-function strobeFixture() {
-  return description({
-    name: 'Strobe',
-    about: 'backdrop strobe over the wall: white strobe and black strobe, 1-12 Hz',
-    channels: [
-      { offset: 1, functions: [fn('White strobe', 'Shutter1', 0, { sets: [set('Off', 0), set('On', 1)] })] },
-      { offset: 2, functions: [fn('White rate', 'Shutter1Strobe', 0, { phys: [1, 12] })] },
-      { offset: 3, functions: [fn('Black strobe', 'Shutter2', 0, { sets: [set('Off', 0), set('On', 1)] })] },
-      { offset: 4, functions: [fn('Black rate', 'Shutter2Strobe', 0, { phys: [1, 12] })] },
-    ],
+    cells: { count, cols },
   });
 }
 
@@ -278,4 +267,4 @@ function zip(name, content) {
 
 const gdtf = (xml) => zip('description.xml', xml);
 
-module.exports = { gdtf, controlFixture, visualsFixture, gridFixture, strobeFixture, crc32 };
+module.exports = { gdtf, backdropFixture, crc32 };

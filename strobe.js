@@ -1,5 +1,6 @@
 /**
- * Strobe over the wall, from the desk (setup/DMX.md, Strobe fixture). Four plain
+ * Strobe over the wall, from the desk (setup/DMX.md, the last four channels of the
+ * backdrop fixture in Full mode). Four plain
  * channels, one function each, so the desk can patch them as generic dimmers:
  *   flash        white strobe intensity (0 = off)
  *   flash_rate   white strobe speed, 1-12 flashes a second

@@ -14,9 +14,10 @@ const { createMatrix } = require('./hdmi-matrix');
 const { listenArtNet } = require('./artnet');
 const { createRemoteUpload } = require('./remote-upload');
 const { createVisualsLab } = require('./visuals-lab');
-const { createGrid, DMX_FUNCTIONS: gridDmxFunctions, SHAPES: gridShapes, COLS: gridCols, CELLS: gridCells } = require('./grid');
+const { createGrid, SHAPES: gridShapes, COLS: gridCols, CELLS: gridCells } = require('./grid');
+const fixture = require('./fixture');
 const gdtf = require('./gdtf');
-const { createStrobe, DMX_FUNCTIONS: strobeDmxFunctions } = require('./strobe');
+const { createStrobe } = require('./strobe');
 const visuals = require('./visuals');
 const { isEps, convertEps } = require('./eps');
 const { createHighlights } = require('./highlights');
@@ -94,19 +95,12 @@ const highlights = createHighlights({
     else if (cuesOnWall() && s.playlist[s.currentCueIndex]?.mediaId === mediaId) playCue(s.currentCueIndex);
   },
 });
-// The dot2 fixtures (setup/DMX.md), each patched from its own start address:
-// backdrop's Control fixture, the Visuals fixture (visuals-lab.js) and the Grid
-// (grid.js). DMX_FUNCTIONS lists their functions in order; each maps to one
-// channel of the universe (0 = unused).
-const DMX_FIXTURES = {
-  control: ['go', 'back', 'brightness', 'blackout'],
-  visuals: lab.DMX_FUNCTIONS,
-  grid: gridDmxFunctions,
-  strobe: strobeDmxFunctions,
-};
+// backdrop on the desk is one fixture (fixture.js, setup/DMX.md), patched from one
+// start address in the Full or Basic mode. DMX_FUNCTIONS lists all its functions
+// in channel order; each maps to one channel of the universe (0 = not in the mode).
 // White and stutter strobe over the wall (strobe.js); not while blacked out
 const strobe = createStrobe({ mpv, isBlack: () => blackTarget === 1 || black > 0.5 });
-const DMX_FUNCTIONS = Object.values(DMX_FIXTURES).flat();
+const DMX_FUNCTIONS = fixture.FUNCTIONS;
 let dmx = {
   configured: config.dmxUniverse !== null,
   receiving: false,
@@ -1434,8 +1428,8 @@ if (matrix) {
 
 // DMX control over Art-Net (see setup/DMX.md). The universe is set in the DMX menu
 // (state.dmxConfig.universe, default DMX_UNIVERSE from .env); the channel
-// of each function is set in the UI (state.dmxConfig, defaults from .env), mostly as
-// the start address of a fixture (DMX_FIXTURES). Control: go = next cue, back =
+// of each function follows from the fixture's start address and mode, set there too
+// (state.dmxConfig, defaults from .env; fixture.js). Control: go = next cue, back =
 // previous cue, brightness = LED brightness (0-255 -> 0-100 %); then the Visuals
 // fixture (visuals-lab.js applyDmx).
 // GO and BACK fire once when their channel rises past half; brightness follows the
@@ -1447,64 +1441,33 @@ let dmxLastPacket = 0;
 let dmxLast = null; // previous frame's values; null primes on the next frame
 let dmxUiTimer = null;
 
+// Saved before the one fixture (four fixtures, channel by channel): it goes where
+// the Control fixture was, in Full mode when the others followed right after it
+// (as "Patch all from channel 1" laid them out), else in Basic mode, so it never
+// runs over channels other fixtures might use now
+function migrateDmxFixture(saved) {
+  const channels = saved.channels ?? {};
+  const start = Number.isInteger(channels.go) && channels.go > 0 ? channels.go : config.dmxAddress;
+  const old = ['go', 'back', 'brightness', 'blackout', ...lab.DMX_FUNCTIONS];
+  const packed = old.every((fn, i) => channels[fn] === start + i);
+  const mode = packed && start <= 513 - fixture.MODES.full.length ? 'full' : 'basic';
+  return { start: Math.min(start, 513 - fixture.MODES[mode].length), mode };
+}
+
 function getDmxConfig() {
-  const a = config.dmxAddress;
-  let saved = state.getState().dmxConfig?.channels ?? {};
-  // Saved before the fixture had Colour and Control 1-3: lay the visuals channels out
-  // again from the saved select channel, in the new order
-  if ('control' in saved && !('colour' in saved)) {
-    const { control, ...rest } = saved;
-    saved = rest;
-    if (saved.visual) lab.DMX_FUNCTIONS.forEach((fn, i) => { saved[fn] = Math.min(512, saved.visual + i); });
-    else lab.DMX_FUNCTIONS.forEach((fn) => delete saved[fn]);
+  const saved = state.getState().dmxConfig ?? {};
+  let { start, mode } = saved;
+  if (!fixture.MODES[mode] || !Number.isInteger(start)) {
+    ({ start, mode } = saved.channels ? migrateDmxFixture(saved) : { start: config.dmxAddress, mode: 'full' });
   }
-  // Saved as one big fixture (GO, BACK, dimmer, cells): the Control fixture stays at
-  // GO, the Visuals fixture follows right after it
-  if ('seg1' in saved || 'dimmer' in saved) {
-    const go = saved.go;
-    saved = {};
-    if (go) {
-      [...DMX_FIXTURES.control, ...DMX_FIXTURES.visuals].forEach((fn, i) => { saved[fn] = Math.min(512, go + i); });
-    }
-  }
-  // Saved before the Control fixture had Blackout (4th channel): Blackout goes right
-  // after Brightness, and the fixtures that followed right after Control move up one
-  // channel so nothing overlaps (repatch them on the desk too)
-  if (saved.go && !('blackout' in saved) && DMX_FIXTURES.control.slice(0, 3).every((fn, i) => saved[fn] === saved.go + i)) {
-    saved = { ...saved, blackout: saved.go + 3 };
-    let at = saved.go + 3;
-    for (const fns of [DMX_FIXTURES.visuals, DMX_FIXTURES.grid]) {
-      if (saved[fns[0]] !== at || !fns.every((fn, i) => saved[fn] === at + i)) break;
-      fns.forEach((fn) => { saved[fn] = Math.min(512, saved[fn] + 1); });
-      at += fns.length;
-    }
-  }
-  const channels = {};
-  // A fixture with nothing saved follows right after the one before it (the first
-  // from DMX_ADDRESS); single unsaved channels take their place in that layout
-  let next = a;
-  for (const [name, fns] of Object.entries(DMX_FIXTURES)) {
-    const placed = fns.some((fn) => saved[fn] !== undefined);
-    // The Strobe fixture came last and the channels after the Grid are patched to
-    // other fixtures, so it starts at its own default (DMX_STROBE_ADDRESS)
-    if (name === 'strobe') {
-      const i = fns.findIndex((fn) => saved[fn]);
-      next = i >= 0 ? Math.max(1, saved[fns[i]] - i) : config.dmxStrobeAddress;
-    }
-    const start = placed ? next : Math.min(next, 513 - fns.length);
-    fns.forEach((fn, i) => { channels[fn] = saved[fn] ?? (start ? Math.min(512, start + i) : 0); });
-    next = (channels[fns[fns.length - 1]] || start + fns.length - 1) + 1;
-  }
-  // Each fixture's start address while its channels sit there in order, else null
-  const fixtures = Object.fromEntries(Object.entries(DMX_FIXTURES).map(([name, fns]) => {
-    const first = channels[fns[0]];
-    const start = first && fns.every((fn, i) => channels[fn] === first + i) ? first : null;
-    return [name, { start, size: fns.length }];
-  }));
+  const fns = fixture.MODES[mode];
+  start = Math.max(1, Math.min(start, 513 - fns.length));
+  const channels = Object.fromEntries(DMX_FUNCTIONS.map((fn) => [fn, 0]));
+  fns.forEach((fn, i) => { channels[fn] = start + i; });
   // Receiving can be switched off in the header's DMX menu (on unless saved off)
-  const enabled = state.getState().dmxConfig?.enabled !== false;
-  const universe = state.getState().dmxConfig?.universe ?? config.dmxUniverse ?? 0;
-  return { universe, enabled, channels, fixtures, visuals: lab.slots() };
+  const enabled = saved.enabled !== false;
+  const universe = saved.universe ?? config.dmxUniverse ?? 0;
+  return { universe, enabled, start, mode, size: fns.length, channels, visuals: lab.slots() };
 }
 
 // Every universe and sender seen lately, so the DMX menu can show where the desk
@@ -1562,6 +1525,10 @@ function handleDmxValues(values) {
     const on = values.blackout >= DMX_ON;
     if (on !== prev.blackout >= DMX_ON) fadeToBlack(on);
   }
+  // Wall: moving into Cues, Visuals or Grid puts that tab on the wall; 0-63 leaves
+  // it to backdrop. Only the change counts, so the tabs still work while it rests.
+  const wall = fixture.wallOf(values.wall);
+  if (wall && wall !== fixture.wallOf(prev.wall)) setWallMode(wall);
   lab.applyDmx(values, prev);
   grid.applyDmx(values);
   strobe.applyDmx(values);
@@ -1606,27 +1573,30 @@ app.post('/api/dmx/desk', (req, res) => {
   res.json({ ok: true });
 });
 
-// GDTF fixture types for desks that load GDTF (gdtf.js); the dot2 uses the XML files
-const GDTF_FIXTURES = {
-  control: () => gdtf.controlFixture(),
-  visuals: () => gdtf.visualsFixture(lab.slots()),
-  grid: () => gdtf.gridFixture({ shapes: gridShapes, cols: gridCols, count: gridCells }),
-  strobe: () => gdtf.strobeFixture(),
-};
-app.get('/api/dmx/gdtf/:fixture.gdtf', (req, res) => {
-  const make = GDTF_FIXTURES[req.params.fixture];
-  if (!make) return res.status(404).json({ error: `fixture must be ${Object.keys(GDTF_FIXTURES).join(', ')}` });
-  res.attachment(`backdrop@${req.params.fixture[0].toUpperCase()}${req.params.fixture.slice(1)}.gdtf`);
+// The fixture for the desk: one GDTF file with both modes (gdtf.js), and for the
+// dot2 one MA fixture type per mode (fixture.js). The visuals are named on the
+// select channel, so download again after adding visuals.
+app.get('/api/dmx/backdrop.gdtf', (req, res) => {
+  res.attachment('backdrop@backdrop.gdtf');
   res.type('application/zip');
-  res.send(gdtf.gdtf(make()));
+  res.send(gdtf.gdtf(gdtf.backdropFixture({
+    slots: lab.slots(), shapes: gridShapes, wall: fixture.WALL_NAMES, cols: gridCols, count: gridCells,
+  })));
+});
+app.get('/api/dmx/dot2/:mode.xml', (req, res) => {
+  const { mode } = req.params;
+  if (!fixture.MODES[mode]) return res.status(404).json({ error: `mode must be ${Object.keys(fixture.MODES).join(' or ')}` });
+  res.type('application/xml');
+  res.attachment(`backdrop_${mode}.xml`);
+  res.send(fixture.dot2Fixture(mode, lab.slots()));
 });
 
-// Channels 1-512, or 0 for unused
+// The universe, receiving on or off, and where the fixture is patched: start
+// address 1-512 and mode (full or basic)
 app.put('/api/dmx', (req, res) => {
   if (!dmx.configured) return res.status(501).json({ error: 'DMX is disabled (DMX_UNIVERSE is empty)' });
   const cur = getDmxConfig();
-  const channels = { ...cur.channels };
-  const { enabled, universe } = req.body ?? {};
+  const { enabled, universe, start = cur.start, mode = cur.mode } = req.body ?? {};
   if (enabled !== undefined && typeof enabled !== 'boolean') {
     return res.status(400).json({ error: 'enabled must be true or false' });
   }
@@ -1634,39 +1604,12 @@ app.put('/api/dmx', (req, res) => {
   if (universe !== undefined && !(Number.isInteger(universe) && universe >= 0 && universe <= 32767)) {
     return res.status(400).json({ error: 'Universe must be 0-32767' });
   }
-  // All fixtures one after another from a start address (default 1), in the
-  // order Control, Visuals, Grid, Strobe: one universe just for backdrop
-  if (req.body?.layout !== undefined && req.body.layout !== 'pack') {
-    return res.status(400).json({ error: 'layout must be pack' });
+  if (!fixture.MODES[mode]) return res.status(400).json({ error: 'mode must be full or basic' });
+  const last = 513 - fixture.MODES[mode].length;
+  if (!Number.isInteger(start) || start < 1 || start > last) {
+    return res.status(400).json({ error: `Start address must be 1-${last} (${fixture.MODE_NAMES[mode]} has ${fixture.MODES[mode].length} channels)` });
   }
-  if (req.body?.layout === 'pack') {
-    const start = req.body.start ?? 1;
-    const total = DMX_FUNCTIONS.length;
-    if (!Number.isInteger(start) || start < 1 || start > 513 - total) {
-      return res.status(400).json({ error: `Start must be 1-${513 - total} (backdrop uses ${total} channels)` });
-    }
-    DMX_FUNCTIONS.forEach((fn, i) => { channels[fn] = start + i; });
-  }
-  // A start address patches a whole fixture there, like on the desk
-  if (req.body?.layout === undefined && req.body?.start !== undefined) {
-    const fns = DMX_FIXTURES[req.body.fixture];
-    if (!fns) return res.status(400).json({ error: `fixture must be ${Object.keys(DMX_FIXTURES).join(', ')}` });
-    const start = req.body.start;
-    const last = 513 - fns.length;
-    if (!Number.isInteger(start) || start < 1 || start > last) {
-      return res.status(400).json({ error: `Start address must be 1-${last} (the fixture has ${fns.length} channels)` });
-    }
-    fns.forEach((fn, i) => { channels[fn] = start + i; });
-  }
-  for (const fn of DMX_FUNCTIONS) {
-    const ch = req.body?.channels?.[fn];
-    if (ch === undefined) continue;
-    if (!Number.isInteger(ch) || ch < 0 || ch > 512) {
-      return res.status(400).json({ error: `${fn} channel must be 1-512, or 0 for unused` });
-    }
-    channels[fn] = ch;
-  }
-  state.updateState({ dmxConfig: { channels, enabled: enabled ?? cur.enabled, universe: universe ?? cur.universe } });
+  state.updateState({ dmxConfig: { start, mode, enabled: enabled ?? cur.enabled, universe: universe ?? cur.universe } });
   dmxLast = null;
   lab.resetDmx();
   grid.resetDmx();

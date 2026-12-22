@@ -64,9 +64,3 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-
-.dmx-num {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--text-2);
-}

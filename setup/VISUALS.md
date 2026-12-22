@@ -7,10 +7,10 @@ Generative visuals for the LED wall, rendered by mpv itself on the box's Intel G
 Every page has three tabs at the top: **Cues**, **Visuals** and **Grid**. The tab that's picked is what the wall shows, for everyone: picking one switches the wall, and every open page (phone, FOH laptop) follows to it. The choice is saved, so it survives a restart.
 
 - **Cues**: backdrop's cue list as always. Coming back to it plays the current cue again from the start (or leaves the wall dark when nothing was playing).
-- **Visuals**: the last visual played (the first one the very first time); the Visuals fixture and the lab pick and drive it. The cue list waits where it is.
-- **Grid**: an 8×2 grid of lights played by the Grid fixture (setup/DMX.md).
+- **Visuals**: the last visual played (the first one the very first time); the desk (the backdrop fixture's Visuals channels) and the lab pick and drive it. The cue list waits where it is.
+- **Grid**: an 8×2 grid of lights played by the backdrop fixture's Grid channels (setup/DMX.md).
 
-GO or BACK (on a page or from the desk's Control fixture) always brings the wall back to Cues and plays the next or previous cue. The Visuals and Grid fixtures only act while their tab is on the wall.
+GO or BACK (on a page or from the desk) always brings the wall back to Cues and plays the next or previous cue. The desk's Wall channel can also pick the tab (setup/DMX.md). The Visuals and Grid channels only act while their tab is on the wall.
 
 ## The Visuals lab
 

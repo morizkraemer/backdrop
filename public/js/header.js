@@ -42,19 +42,21 @@
         </label>
         <label class="dmx-start">
           <span class="field-label">Start address</span>
-          <input type="number" id="hdrDmxStart" min="1" max="509" step="1" inputmode="numeric" placeholder="—" aria-label="Control fixture start address">
+          <input type="number" id="hdrDmxStart" min="1" max="512" step="1" inputmode="numeric" placeholder="—" aria-label="backdrop fixture start address">
           <span class="field-hint" id="hdrDmxStartHint"></span>
         </label>
+        <div class="segmented seg-2" id="hdrDmxMode" role="radiogroup" aria-label="Fixture mode">
+          <button type="button" role="radio" data-mode="full" aria-checked="false">Full · 36 ch</button>
+          <button type="button" role="radio" data-mode="basic" aria-checked="false">Basic · 4 ch</button>
+        </div>
         <div class="dmx-channels" id="hdrDmxChannels">
           <div class="dmx-ch dmx-ch-head"><span>Channel</span><span>Function</span><span></span><span>Value</span></div>
         </div>
         <div class="dmx-fixture" id="hdrDmxFixture"></div>
-        <button type="button" class="btn-bt dmx-pack" id="hdrDmxPack">Patch all from channel 1</button>
-        <div class="dmx-fixture">GDTF fixtures:
-          <a href="/api/dmx/gdtf/control.gdtf" download>Control</a> ·
-          <a href="/api/dmx/gdtf/visuals.gdtf" download>Visuals</a> ·
-          <a href="/api/dmx/gdtf/grid.gdtf" download>Grid</a> ·
-          <a href="/api/dmx/gdtf/strobe.gdtf" download>Strobe</a>
+        <div class="dmx-fixture">Fixture for the desk:
+          <a href="/api/dmx/backdrop.gdtf" download>GDTF</a> (both modes) ·
+          dot2 <a href="/api/dmx/dot2/full.xml" download>Full</a>,
+          <a href="/api/dmx/dot2/basic.xml" download>Basic</a>
         </div>
         <div class="led-status" id="hdrDmxStatus"></div>
       </div>
@@ -467,17 +469,21 @@
   const dmxEl = $('dmx');
   const btnDmx = $('btnDmx');
   const dmxChannels = $('hdrDmxChannels');
-  // backdrop's Control fixture on the desk, in channel order (server.js DMX_FIXTURES)
+  // The first channels of the backdrop fixture (fixture.js); the rest are shown
+  // on the Visuals and Grid tabs
   const DMX_FUNCTIONS = [
     { key: 'go', name: 'GO', show: (v) => (v >= 128 ? 'On' : 'Off') },
     { key: 'back', name: 'BACK', show: (v) => (v >= 128 ? 'On' : 'Off') },
     { key: 'brightness', name: 'Brightness', show: (v) => `${Math.round((v * 100) / 255)}%` },
     { key: 'blackout', name: 'Blackout', show: (v) => (v >= 128 ? 'On' : 'Off') },
+    { key: 'wall', name: 'Wall', show: (v) => ['backdrop', 'Cues', 'Visuals', 'Grid'][Math.min(3, Math.floor(v / 64))] },
   ];
+  // Full mode: where the rest sits, from the start address
+  const FULL_PARTS = [['RGB', 5, 3], ['Visuals', 8, 7], ['Grid', 15, 17], ['Strobe', 32, 4]];
   let dmxError = null;
 
-  dmxChannels.insertAdjacentHTML('beforeend', DMX_FUNCTIONS.map((fn) => `<div class="dmx-ch">
-    <input type="number" data-fn="${fn.key}" min="0" max="512" step="1" inputmode="numeric" placeholder="off" aria-label="${fn.name} channel">
+  dmxChannels.insertAdjacentHTML('beforeend', DMX_FUNCTIONS.map((fn) => `<div class="dmx-ch" data-fn="${fn.key}">
+    <span class="dmx-num"></span>
     <span class="dmx-name">${fn.name}</span>
     <span class="dmx-bar"><span></span></span>
     <span class="dmx-val">—</span>
@@ -500,39 +506,30 @@
     toggle.setAttribute('aria-pressed', String(enabled));
     toggle.textContent = enabled ? 'Receiving from the desk · turn off' : 'Desk ignored · turn on';
     DMX_FUNCTIONS.forEach((fn) => {
-      const row = dmxChannels.querySelector(`input[data-fn="${fn.key}"]`).closest('.dmx-ch');
-      const input = row.querySelector('input');
+      const row = dmxChannels.querySelector(`[data-fn="${fn.key}"]`);
       const ch = d.channels?.[fn.key] || 0;
-      if (document.activeElement !== input) input.value = ch || '';
+      row.hidden = !ch;
+      row.querySelector('.dmx-num').textContent = ch || '—';
       const v = on && ch ? d.values?.[fn.key] : null;
-      row.classList.toggle('unused', !ch);
       row.querySelector('.dmx-bar span').style.width = `${v == null ? 0 : (v * 100) / 255}%`;
       row.querySelector('.dmx-val').textContent = v == null ? '—' : fn.show(v);
     });
-    // The Visuals fixture is set up in the Visuals lab
-    const at = (f) => (f?.start ? `: channels ${f.start}-${f.start + f.size - 1}` : '');
+    const full = d.mode !== 'basic';
+    const start = d.start || 1;
     // Their pages are the wall's tabs, so opening one would switch the wall: no links
-    $('hdrDmxFixture').textContent = `Visuals fixture${at(d.fixtures?.visuals)} and Grid fixture${at(d.fixtures?.grid)}, `
-      + 'set up on the Visuals and Grid tabs.'
-      + (d.fixtures?.strobe?.start ? ` Strobe${at(d.fixtures.strobe)} (white, rate, black, rate).` : '');
-    const ctl = d.fixtures?.control;
+    $('hdrDmxFixture').textContent = full
+      ? `${FULL_PARTS.map(([name, at, n]) => `${name} ${start + at}-${start + at + n - 1}`).join(', ')}; `
+        + 'the Visuals and Grid tabs show their channels.'
+      : 'Basic plays the cue list only: visuals, grid and strobe stay off the desk.';
+    $('hdrDmxMode').querySelectorAll('[data-mode]').forEach((b) => {
+      b.setAttribute('aria-checked', String(b.dataset.mode === (full ? 'full' : 'basic')));
+    });
     const startInput = $('hdrDmxStart');
-    if (document.activeElement !== startInput) startInput.value = ctl?.start || '';
-    $('hdrDmxStartHint').textContent = ctl?.start ? `Channels ${ctl.start}-${ctl.start + ctl.size - 1}` : 'Set one by one';
+    startInput.max = 513 - (d.size || 36);
+    if (document.activeElement !== startInput) startInput.value = d.start || '';
+    $('hdrDmxStartHint').textContent = d.start ? `Channels ${d.start}-${d.start + d.size - 1}` : '';
     const uniInput = $('hdrDmxUniverse');
     if (document.activeElement !== uniInput) uniInput.value = d.universe ?? 0;
-    // Already one block from channel 1 (Control, Visuals, Grid, Strobe): nothing to do
-    const order = ['control', 'visuals', 'grid', 'strobe'];
-    let next = 1;
-    const packed = order.every((name) => {
-      const f = d.fixtures?.[name];
-      if (f?.start !== next) return false;
-      next += f.size;
-      return true;
-    });
-    const pack = $('hdrDmxPack');
-    pack.hidden = packed;
-    pack.title = `Control 1-4, Visuals 5-14, Grid 15-34, Strobe 35-38 (repatch on the desk too)`;
     const status = $('hdrDmxStatus');
     status.classList.toggle('error', !!dmxError);
     // Art-Net that arrives on other universes, so the right one is easy to find
@@ -549,8 +546,11 @@
     else renderDmx();
   });
 
-  $('hdrDmxPack').addEventListener('click', () => {
-    sendDmxConfig({ layout: 'pack', start: 1 });
+  $('hdrDmxMode').addEventListener('click', (e) => {
+    const mode = e.target.closest('[data-mode]')?.dataset.mode;
+    if (!mode || mode === (state.dmx || {}).mode) return;
+    // Full needs 36 channels from the start address: move up if they don't fit
+    sendDmxConfig({ mode, start: Math.min((state.dmx || {}).start || 1, mode === 'full' ? 477 : 509) });
   });
 
   $('hdrDmxEnable').addEventListener('click', () => {
@@ -559,7 +559,7 @@
 
   $('hdrDmxStart').addEventListener('change', (e) => {
     const start = Math.round(Number(e.target.value));
-    if (start) sendDmxConfig({ fixture: 'control', start });
+    if (start) sendDmxConfig({ start });
     else renderDmx();
   });
 
@@ -572,13 +572,6 @@
       .catch((err) => { dmxError = err.message; })
       .finally(renderDmx);
   }
-
-  dmxChannels.addEventListener('change', (e) => {
-    const input = e.target.closest('input[data-fn]');
-    if (!input) return;
-    const ch = Math.max(0, Math.round(Number(input.value) || 0));
-    sendDmxConfig({ channels: { [input.dataset.fn]: ch } });
-  });
 
   menu('dmx', renderDmx);
 

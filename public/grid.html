@@ -24,7 +24,7 @@
 
         <details class="lab-panel lab-desk" id="deskPanel">
           <summary class="field-label">Virtual desk</summary>
-          <span class="field-hint">Plays the Grid fixture from here, to try it without the desk. Click cells to switch them on and off. Close this to hand back to the desk.</span>
+          <span class="field-hint">Plays the Grid's channels from here, to try it without the desk. Click cells to switch them on and off. Close this to hand back to the desk.</span>
           <div class="grid-desk-top">
             <div class="segmented" id="deskShape" role="group" aria-label="Shape"></div>
             <span>
@@ -40,18 +40,15 @@
       <aside class="lab-dmx" aria-label="DMX fixture">
         <div class="lab-panel">
           <div class="field-row">
-            <span class="field-label">Grid fixture</span>
+            <span class="field-label">Grid channels</span>
             <span class="dmx-state" id="dmxState"></span>
           </div>
-          <label class="dmx-start">
-            <span class="field-label">Start address</span>
-            <input type="number" id="dmxStart" min="1" max="512" step="1" inputmode="numeric" placeholder="—" aria-label="Grid fixture start address">
-            <span class="field-hint" id="dmxStartHint"></span>
-          </label>
+          <span class="field-hint" id="dmxStartHint"></span>
           <div class="dmx-channels" id="dmxChannels"></div>
           <div class="led-status" id="dmxStatus"></div>
-          <a class="lab-btn lab-download" href="/api/grid/dot2.xml" download>Download Grid fixture (dot2)</a>
-          <span class="field-hint">20 channels from the start address: Shape (0-63 square, 64-127 circle, 128-191 triangle, 192-255 Fresnel), Red, Green, Blue, then a dimmer for each of the 16 cells, row by row from the top left. On the dot2 the cells are subfixtures Grid.1-16. Full map in setup/DMX.md.</span>
+          <a class="lab-btn lab-download" href="/api/dmx/dot2/full.xml" download>Download backdrop fixture (dot2, Full)</a>
+          <a class="lab-btn lab-download" href="/api/dmx/backdrop.gdtf" download>Download backdrop fixture (GDTF)</a>
+          <span class="field-hint">The Grid is part of the one backdrop fixture, in its Full mode: it shares the fixture's Red, Green and Blue with the visuals, then Shape (0-63 square, 64-127 circle, 128-191 triangle, 192-255 Fresnel) and a dimmer for each of the 16 cells, row by row from the top left. On the dot2 the cells are subfixtures backdrop.1-16. Full map in setup/DMX.md.</span>
         </div>
       </aside>
     </main>

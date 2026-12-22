@@ -336,6 +336,16 @@ a.btn-led:hover {
   text-align: right;
 }
 
+.dmx-ch[hidden] {
+  display: none;
+}
+
+.dmx-num {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
 .dmx-ch.unused .dmx-name,
 .dmx-ch.unused .dmx-val {
   color: var(--text-dim);
@@ -2510,8 +2520,4 @@ body.cue-touch-dragging {
 .wall-tabs a[aria-current="page"] {
   background: var(--live);
   color: var(--live-ink);
-}
-
-.dmx-pack {
-  justify-content: center;
 }
