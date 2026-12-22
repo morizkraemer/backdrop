@@ -339,6 +339,30 @@
   cursor: pointer;
 }
 
+/* Sliders fold like the other panels (folded by default on phones) */
+.lab-sliders > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.lab-sliders > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lab-sliders > summary .field-label::before {
+  content: "▸";
+  display: inline-block;
+  width: 14px;
+}
+
+.lab-sliders[open] > summary .field-label::before {
+  content: "▾";
+}
+
+.lab-sliders[open] {
+  gap: 12px;
+}
+
 .lab-desk[open] {
   gap: 14px;
 }
@@ -458,6 +482,21 @@
     padding: 16px;
   }
 
+  /* The stage's parts join the page grid, so the visuals list can sit right
+     under the preview instead of after every panel */
+  .lab-main > .lab-stage {
+    display: contents;
+  }
+
+  .lab-stage > * {
+    order: 2;
+  }
+
+  .lab-stage > .lab-preview,
+  .lab-stage > .lab-actions {
+    order: 0;
+  }
+
   .lab-list {
     order: 1;
     position: static;
@@ -475,7 +514,7 @@
   }
 
   .lab-dmx {
-    order: 2;
+    order: 3;
   }
 
   #visualList {
@@ -520,4 +559,9 @@
 
 .lab-cat:first-child {
   margin-top: 0;
+}
+
+/* A folded panel is just its heading */
+details.lab-panel:not([open]) {
+  gap: 0;
 }

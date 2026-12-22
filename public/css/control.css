@@ -2229,6 +2229,17 @@ body.cue-touch-dragging {
     height: 22px;
   }
 
+  @media (max-width: 400px) {
+    .cue-row {
+      gap: 8px;
+    }
+
+    .cue-row .thumb {
+      width: 54px;
+      height: 18px;
+    }
+  }
+
   .cue-row .cue-text {
     flex: 1;
     min-width: 0;
@@ -2237,28 +2248,60 @@ body.cue-touch-dragging {
     gap: 2px;
   }
 
-  .cue-row .cue-summary {
-    display: block;
-    font-size: 12px;
-    color: var(--text-muted);
+  .cue-row .cue-name {
+    flex: none;
   }
 
+  /* NEXT / LIVE sits on the second line, so the name keeps the whole first line */
+  .cue-row .cue-sub {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .cue-row .cue-sub .tag {
+    padding: 1px 5px;
+    font-size: 10px;
+  }
+
+  .cue-row .cue-summary {
+    display: block;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cue-row .sound {
+    width: 44px;
+    height: 44px;
+    margin: 0 -4px;
+  }
+
+  /* Tapping anywhere on the row opens its settings, so the dots are only a hint */
   .cue-row .more {
     display: flex;
+    width: 24px;
     border: none;
   }
 
+  /* The sheet sits on top of the GO bar, so GO/STOP stay usable while it's
+     open (--controls-h is set by control.js) */
   .inspector {
     position: fixed;
-    inset: auto 0 0 0;
+    inset: auto 0 var(--controls-h, 0px) 0;
     z-index: 40;
     width: auto;
-    max-height: 85dvh;
+    max-height: calc(85dvh - var(--controls-h, 0px));
     overflow-y: auto;
     border: none;
     border-top: 1px solid #3a3c42;
+    border-bottom: 1px solid #3a3c42;
     border-radius: 16px 16px 0 0;
-    padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+    padding: 16px;
     box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.5);
   }
 
@@ -2316,7 +2359,8 @@ body.cue-touch-dragging {
 
 /* Wide layout: the cue list takes the space; on narrow it shows a compact summary */
 @media (min-width: 901px) {
-  .cue-row .cue-text {
+  .cue-row .cue-text,
+  .cue-row .cue-sub {
     display: contents;
   }
 
@@ -2325,29 +2369,120 @@ body.cue-touch-dragging {
   }
 }
 
-/* Phones: keep the header to one row of icons so the page never scrolls sideways */
+.phone-only {
+  display: none;
+}
+
+/* Phones: the header gets two rows so nothing is cut off and every button is a
+   full-size tap target. Row 1: the wall tabs, Black and the status dot. Row 2:
+   DMX, Wall and Audio with short labels. */
 @media (max-width: 480px) {
-  .header h1 {
-    display: none;
-  }
-
-  #blackText {
-    display: none;
-  }
-
   .header {
-    gap: 8px;
-    padding: 0 12px;
+    position: relative;
+    height: auto;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px 8px;
+    padding: 8px 12px;
   }
 
   .header-left,
   .header-right {
-    gap: 8px;
+    display: contents;
+  }
+
+  .header h1,
+  #blackText,
+  #wallText {
+    display: none;
+  }
+
+  #wallTextShort {
+    display: inline;
+  }
+
+  .header .wall-tabs {
+    grid-row: 1;
+    grid-column: 1 / 5;
   }
 
   .header .wall-tabs a {
+    flex: 1;
+    justify-content: center;
+    height: 38px;
+    padding: 0 4px;
+    font-size: 14px;
+  }
+
+  #btnBlack {
+    grid-row: 1;
+    grid-column: 5;
+  }
+
+  #statusMenu {
+    grid-row: 1;
+    grid-column: 6;
+  }
+
+  .header .dmx,
+  .header .menu {
+    position: static;
+    min-width: 0;
+  }
+
+  #dmx,
+  #wallMenu,
+  #audioMenu {
+    grid-row: 2;
+    grid-column: span 2;
+  }
+
+  .header .btn-led {
+    width: 100%;
+    height: 44px;
+    min-width: 0;
     padding: 0 8px;
-    font-size: 12px;
+    justify-content: center;
+    font-size: 13px;
+  }
+
+  .header .btn-led > span:not(.sig):not(.dot) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .header .btn-led svg {
+    flex-shrink: 0;
+  }
+
+  #audioText {
+    display: inline;
+  }
+
+  /* A black wall should be hard to miss */
+  .btn-led.btn-black.active {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: #fff;
+  }
+
+  /* Menus open under the header, across the screen, and scroll if long */
+  .menu-popover,
+  .dmx-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 140px);
+    overflow-y: auto;
+  }
+
+  /* Long menus scroll instead of squashing their rows */
+  .menu-popover > *,
+  .dmx-popover > * {
+    flex-shrink: 0;
   }
 }
 
@@ -2520,4 +2655,81 @@ body.cue-touch-dragging {
 .wall-tabs a[aria-current="page"] {
   background: var(--live);
   color: var(--live-ink);
+}
+
+/* Touch screens: small controls get finger-sized hit areas */
+@media (max-width: 900px) {
+  .wall-tabs a {
+    height: 34px;
+  }
+
+  .chip {
+    height: 36px;
+    padding: 0 14px;
+  }
+
+  .crumb-back {
+    width: 36px;
+    height: 36px;
+  }
+
+  .crumb {
+    padding: 8px 6px;
+  }
+
+  .lib-menu button {
+    min-height: 44px;
+  }
+
+  .library .pane-header .btn-secondary,
+  .qr-actions .btn-secondary,
+  .qr-url .btn-secondary {
+    height: 40px;
+    min-width: 40px;
+    justify-content: center;
+  }
+
+  .qr-head .btn-icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .qr-toggle {
+    min-height: 44px;
+  }
+
+  .qr-toggle input {
+    width: 22px;
+    height: 22px;
+  }
+
+  .led-presets button {
+    min-height: 40px;
+  }
+
+  .dmx-start input {
+    height: 40px;
+  }
+
+  /* The fixture download links in the DMX menu: inline padding grows the
+     tap area without changing the text's line breaks */
+  .dmx-fixture a {
+    padding: 10px 4px;
+  }
+
+  .library .menu-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dmx-popover .btn-bt,
+  .menu-popover .btn-bt {
+    height: 44px;
+    justify-content: center;
+  }
+
+  .btn-link {
+    padding: 10px 6px;
+    font-size: 13px;
+  }
 }

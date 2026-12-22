@@ -553,6 +553,9 @@ function setDesk(patch) {
   sendDesk();
 }
 
+// On phones the sliders start folded, so the visuals list is near the top
+if (matchMedia('(max-width: 720px)').matches) $('slidersPanel').open = false;
+
 $('deskPanel').addEventListener('toggle', () => {
   clearInterval(deskBeat);
   deskBeat = null;

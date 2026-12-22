@@ -37,14 +37,14 @@
           <button type="button" class="lab-btn lab-btn-live" id="btnPlay">Send to wall</button>
         </div>
 
-        <div class="lab-panel">
-          <div class="field-row">
+        <details class="lab-panel lab-sliders" id="slidersPanel" open>
+          <summary class="field-row">
             <span class="field-label">Sliders</span>
             <span>
               <button type="button" class="btn-link" id="btnReset">Reset</button>
               <button type="button" class="btn-link" id="btnSaveValues">Save as default</button>
             </span>
-          </div>
+          </summary>
           <div class="lab-params" id="params"></div>
           <div class="field-row">
             <span class="field-label">Desk faders</span>
@@ -52,7 +52,7 @@
           <div class="lab-controls" id="controls"></div>
           <span class="field-hint">The desk's RGB sets the colour (hue), Colour the second colour or colour spread, Speed the speed, and Control 1-3 the sliders picked here.</span>
           <span class="field-hint" id="paramsHint">The preview runs in this browser. Send to wall puts the visual on the wall; the sliders move it while it's there.</span>
-        </div>
+        </details>
 
         <details class="lab-panel lab-desk" id="deskPanel">
           <summary class="field-label">Virtual desk</summary>
