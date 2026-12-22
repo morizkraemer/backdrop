@@ -16,6 +16,7 @@ const { createRemoteUpload } = require('./remote-upload');
 const { createIngest } = require('./ingest');
 const { createVisualsLab } = require('./visuals-lab');
 const { createGrid, DMX_FUNCTIONS: gridDmxFunctions } = require('./grid');
+const { createStrobe, DMX_FUNCTIONS: strobeDmxFunctions } = require('./strobe');
 const visuals = require('./visuals');
 const { createHighlights } = require('./highlights');
 
@@ -98,7 +99,10 @@ const DMX_FIXTURES = {
   control: ['go', 'back', 'brightness', 'blackout'],
   visuals: lab.DMX_FUNCTIONS,
   grid: gridDmxFunctions,
+  strobe: strobeDmxFunctions,
 };
+// White and stutter strobe over the wall (strobe.js); not while blacked out
+const strobe = createStrobe({ mpv, isBlack: () => blackTarget === 1 || black > 0.5 });
 const DMX_FUNCTIONS = Object.values(DMX_FIXTURES).flat();
 let dmx = {
   configured: config.dmxUniverse !== null,
@@ -221,23 +225,36 @@ function isValidDisplayMode(m) {
 
 const FRAMING_LIMITS = { offset: 2, minScale: 0.1, maxScale: 4 };
 
-// Moving and resizing only applies to centered clips; fill and stretch always cover the panel
+// Centered clips can be moved and resized freely. Filled clips can only slide
+// along the side that overflows the panel (fillX/fillY, -1..1 from one edge to
+// the other), so they always cover it. Stretched clips never move.
 function getCueFraming(settings = {}) {
-  if ((settings.displayMode ?? 'fill') !== 'centered') return { offsetX: 0, offsetY: 0, scale: 1 };
-  return {
-    offsetX: settings.offsetX ?? 0,
-    offsetY: settings.offsetY ?? 0,
-    scale: settings.scale ?? 1,
-  };
+  const framing = { offsetX: 0, offsetY: 0, scale: 1, alignX: 0, alignY: 0 };
+  const mode = settings.displayMode ?? 'fill';
+  if (mode === 'centered') {
+    framing.offsetX = settings.offsetX ?? 0;
+    framing.offsetY = settings.offsetY ?? 0;
+    framing.scale = settings.scale ?? 1;
+  } else if (mode === 'fill') {
+    framing.alignX = settings.fillX ?? 0;
+    framing.alignY = settings.fillY ?? 0;
+  }
+  return framing;
 }
 
-// Validates offsetX/offsetY/scale in body; returns { framing } or { error }
+// Validates offsetX/offsetY/scale/fillX/fillY in body; returns { framing } or { error }
 function parseFraming(body) {
   const framing = {};
   for (const key of ['offsetX', 'offsetY']) {
     if (body[key] === undefined) continue;
     const v = Number(body[key]);
     if (!Number.isFinite(v) || Math.abs(v) > FRAMING_LIMITS.offset) return { error: `Invalid ${key}` };
+    framing[key] = v;
+  }
+  for (const key of ['fillX', 'fillY']) {
+    if (body[key] === undefined) continue;
+    const v = Number(body[key]);
+    if (!Number.isFinite(v) || Math.abs(v) > 1) return { error: `Invalid ${key}` };
     framing[key] = v;
   }
   if (body.scale !== undefined) {
@@ -590,7 +607,15 @@ app.put('/api/wall', (req, res) => {
   res.json({ wallMode: wallMode() });
 });
 app.get(/^\/uploads\/.+/, (req, res) => {
-  const requested = req.path.replace(/^\/uploads\/?/, '') || '';
+  // req.path keeps percent-encoding, so decode it before hitting the disk —
+  // otherwise a filename with a space (or #, etc.) is looked up with a literal
+  // "%20" and 404s, which breaks its preview in the control UI.
+  let requested;
+  try {
+    requested = decodeURIComponent(req.path.replace(/^\/uploads\/?/, '') || '');
+  } catch {
+    return res.status(400).send('Bad request');
+  }
   const filePath = path.join(config.uploadsDir, requested);
   const resolved = path.resolve(filePath);
   const uploadsResolved = path.resolve(config.uploadsDir);
@@ -1388,10 +1413,16 @@ function getDmxConfig() {
   // A fixture with nothing saved follows right after the one before it (the first
   // from DMX_ADDRESS); single unsaved channels take their place in that layout
   let next = a;
-  for (const fns of Object.values(DMX_FIXTURES)) {
+  for (const [name, fns] of Object.entries(DMX_FIXTURES)) {
     const placed = fns.some((fn) => saved[fn] !== undefined);
+    // The Strobe fixture came last and the channels after the Grid are patched to
+    // other fixtures, so it starts at its own default (DMX_STROBE_ADDRESS)
+    if (name === 'strobe') {
+      const i = fns.findIndex((fn) => saved[fn]);
+      next = i >= 0 ? Math.max(1, saved[fns[i]] - i) : config.dmxStrobeAddress;
+    }
     const start = placed ? next : Math.min(next, 513 - fns.length);
-    fns.forEach((fn, i) => { channels[fn] = saved[fn] ?? Math.min(512, start + i); });
+    fns.forEach((fn, i) => { channels[fn] = saved[fn] ?? (start ? Math.min(512, start + i) : 0); });
     next = (channels[fns[fns.length - 1]] || start + fns.length - 1) + 1;
   }
   // Each fixture's start address while its channels sit there in order, else null
@@ -1446,6 +1477,7 @@ function handleDmxValues(values) {
   }
   lab.applyDmx(values, prev);
   grid.applyDmx(values);
+  strobe.applyDmx(values);
 }
 
 // Art-Net or the virtual desk going quiet puts the fixture back to neutral
@@ -1455,6 +1487,7 @@ setInterval(() => {
     dmxLast = null;
     lab.resetDmx();
     grid.resetDmx();
+    strobe.resetDmx();
   }
 }, 1000);
 
@@ -1513,6 +1546,7 @@ app.put('/api/dmx', (req, res) => {
   dmxLast = null;
   lab.resetDmx();
   grid.resetDmx();
+  strobe.resetDmx();
   dmx = { ...dmx, receiving: false, values: null };
   broadcastState();
   res.json(getDmxConfig());

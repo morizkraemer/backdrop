@@ -40,6 +40,8 @@ module.exports = {
   dmxUniverse: (process.env.DMX_UNIVERSE ?? '0') === '' ? null
     : Math.max(0, parseInt(process.env.DMX_UNIVERSE ?? '0', 10) || 0),
   dmxAddress: Math.min(510, Math.max(1, parseInt(process.env.DMX_ADDRESS || '1', 10) || 1)),
+  // Start of the Strobe fixture until one is saved (strobe.js); 0 = unused
+  dmxStrobeAddress: Math.min(509, Math.max(0, parseInt(process.env.DMX_STROBE_ADDRESS ?? '498', 10) || 0)),
   // Upload-only server for the QR code (setup/REMOTE-UPLOAD.md), on its own port
   // so phones never reach the control UI. REMOTE_UPLOAD_URL (a Cloudflare Tunnel
   // address) makes the QR work from outside the LAN; without it the QR is LAN only.
