@@ -97,6 +97,7 @@
           </button>
         </div>
         <input type="file" id="cueFileInput" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.mp4,.webm,.mkv,.avi,.mov,.m4v" hidden>
+        <div class="highlights-strip" id="highlightsStrip" hidden></div>
         <div class="cue-list" id="cueList"></div>
         <div class="cue-add-bar">
           <button type="button" class="btn-secondary" id="btnCueFromLibrary">
@@ -143,11 +144,11 @@
               <span class="field-label" id="lblFraming">Position &amp; size</span>
               <button type="button" class="btn-link" id="framingReset">Reset</button>
             </div>
-            <label class="seconds-row">
+            <label class="seconds-row" id="framingSize">
               Size
               <span><input type="range" id="inspScale" min="10" max="200" step="1" aria-labelledby="lblFraming"><output class="framing-value" id="inspScaleValue"></output></span>
             </label>
-            <span class="field-hint">Drag the picture above to move it. Live cues follow on the panel.</span>
+            <span class="field-hint" id="framingHint">Drag the picture above to move it. Live cues follow on the panel.</span>
           </div>
 
           <div class="field">

@@ -11,13 +11,17 @@ const DISPLAY_MODES = {
   fill: { keepaspect: true, panscan: 1 },
 };
 
-// Position and size of a centered clip, in mpv's own units: pan is a fraction
-// of the scaled video's size, zoom is log2 of the scale factor.
-function framingProps({ offsetX = 0, offsetY = 0, scale = 1 } = {}) {
+// Position and size of a clip, in mpv's own units: pan is a fraction of the
+// scaled video's size, zoom is log2 of the scale factor (centered clips).
+// align (-1..1) slides a filled clip along the side it overflows, from one
+// edge to the other, so it never shows an empty edge (fill clips).
+function framingProps({ offsetX = 0, offsetY = 0, scale = 1, alignX = 0, alignY = 0 } = {}) {
   return {
     'video-pan-x': String(offsetX),
     'video-pan-y': String(offsetY),
     'video-zoom': String(Math.log2(scale)),
+    'video-align-x': String(alignX),
+    'video-align-y': String(alignY),
   };
 }
 
@@ -298,6 +302,18 @@ class MpvController extends EventEmitter {
     const alpha = Math.round((1 - Math.min(level, 1)) * 255).toString(16).padStart(2, '0').toUpperCase();
     const box = `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a&H${alpha}&\\p1}m -5000 -5000 l 10000 -5000 10000 10000 -5000 10000`;
     return this._command('osd-overlay', [1, 'ass-events', box, 0, 720, 0]);
+  }
+
+  // Strobe over everything mpv draws (strobe.js), its own OSD layer: level 0
+  // (gone) to 1 (full), colour as RRGGBB (white flash, black stutter)
+  setFlash(level, colour = 'FFFFFF') {
+    if (level <= 0) return this._command('osd-overlay', [2, 'none', '']);
+    const alpha = Math.round((1 - Math.min(level, 1)) * 255).toString(16).padStart(2, '0').toUpperCase();
+    // Only as big as the screen (720 high, up to 4:1 wide at res_x 0): an oversized
+    // shape makes libass rasterise millions of pixels per flash, which made the
+    // strobe uneven
+    const box = `{\\an7\\pos(0,0)\\bord0\\shad0\\blur0\\1c&H${colour}&\\1a&H${alpha}&\\p1}m 0 0 l 2880 0 2880 720 0 720`;
+    return this._command('osd-overlay', [2, 'ass-events', box, 0, 720, 0]);
   }
 
   stop() {
