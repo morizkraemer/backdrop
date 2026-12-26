@@ -16,34 +16,36 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // feature groups put them on sensible pages: Control (GO, BACK, Blackout, Wall),
 // Dimmer, Color (RGB, second colour), Video (the visuals and the Grid's shape)
 // and Beam (the strobes). Only Dimmer and RGB are GDTF's standard ones, so Full,
-// the grand master and colour pickers work as on any fixture.
+// the grand master and colour pickers work as on any fixture. A desk sorts
+// attributes by name on a page (MA3 put BACK before GO), so each name starts
+// with Bd and its number in channel order; the pretty names are what it shows.
 const ATTRIBUTES = {
-  GO: { pretty: 'GO', feature: 'Control.Control' },
-  BACK: { pretty: 'BACK', feature: 'Control.Control' },
-  Blackout: { pretty: 'Blackout', feature: 'Control.Control' },
-  Wall: { pretty: 'Wall', feature: 'Control.Control' },
+  Bd01GO: { pretty: 'GO', feature: 'Control.Control' },
+  Bd02BACK: { pretty: 'BACK', feature: 'Control.Control' },
+  Bd03Blackout: { pretty: 'Blackout', feature: 'Control.Control' },
+  Bd04Wall: { pretty: 'Wall', feature: 'Control.Control' },
   Dimmer: { pretty: 'Dim', feature: 'Dimmer.Dimmer', unit: 'LuminousIntensity' },
   ColorAdd_R: { pretty: 'R', feature: 'Color.RGB', group: 'ColorRGB', unit: 'ColorComponent', color: '0.64,0.33,21.3' },
   ColorAdd_G: { pretty: 'G', feature: 'Color.RGB', group: 'ColorRGB', unit: 'ColorComponent', color: '0.3,0.6,71.5' },
   ColorAdd_B: { pretty: 'B', feature: 'Color.RGB', group: 'ColorRGB', unit: 'ColorComponent', color: '0.15,0.06,7.2' },
-  Colour2: { pretty: 'Colour 2', feature: 'Color.Color' },
-  Visual: { pretty: 'Visual', feature: 'Video.Video' },
-  VisualSpeed: { pretty: 'Speed', feature: 'Video.Video', unit: 'Frequency' },
-  VisualControl1: { pretty: 'Control 1', feature: 'Video.Video' },
-  VisualControl2: { pretty: 'Control 2', feature: 'Video.Video' },
-  VisualControl3: { pretty: 'Control 3', feature: 'Video.Video' },
-  GridShape: { pretty: 'Shape', feature: 'Video.Video' },
-  VisualStrobe: { pretty: 'Visual strobe', feature: 'Beam.Beam', unit: 'Frequency' },
-  WhiteStrobe: { pretty: 'White strobe', feature: 'Beam.Beam' },
-  WhiteRate: { pretty: 'White rate', feature: 'Beam.Beam', main: 'WhiteStrobe', unit: 'Frequency' },
-  BlackStrobe: { pretty: 'Black strobe', feature: 'Beam.Beam' },
-  BlackRate: { pretty: 'Black rate', feature: 'Beam.Beam', main: 'BlackStrobe', unit: 'Frequency' },
+  Bd05Colour2: { pretty: 'Colour 2', feature: 'Color.Color' },
+  Bd06Visual: { pretty: 'Visual', feature: 'Video.Video' },
+  Bd07VisualSpeed: { pretty: 'Speed', feature: 'Video.Video', unit: 'Frequency' },
+  Bd08VisualControl1: { pretty: 'Control 1', feature: 'Video.Video' },
+  Bd09VisualControl2: { pretty: 'Control 2', feature: 'Video.Video' },
+  Bd10VisualControl3: { pretty: 'Control 3', feature: 'Video.Video' },
+  Bd11GridShape: { pretty: 'Shape', feature: 'Video.Video' },
+  Bd12VisualStrobe: { pretty: 'Visual strobe', feature: 'Beam.Beam', unit: 'Frequency' },
+  Bd13WhiteStrobe: { pretty: 'White strobe', feature: 'Beam.Beam' },
+  Bd14WhiteRate: { pretty: 'White rate', feature: 'Beam.Beam', main: 'Bd13WhiteStrobe', unit: 'Frequency' },
+  Bd15BlackStrobe: { pretty: 'Black strobe', feature: 'Beam.Beam' },
+  Bd16BlackRate: { pretty: 'Black rate', feature: 'Beam.Beam', main: 'Bd15BlackStrobe', unit: 'Frequency' },
 };
 
 // A fixed id, so a desk sees a downloaded file again as the same fixture type
 // (the four separate fixtures before it used ...6071-6074, the first one fixture
-// with generic attribute names ...6075)
-const FIXTURE_ID = '6F3B2C1A-4D5E-4F60-9A1B-2C3D4E5F6076';
+// with generic attribute names ...6075, readable names before they were numbered ...6076)
+const FIXTURE_ID = '6F3B2C1A-4D5E-4F60-9A1B-2C3D4E5F6077';
 
 const IDENTITY = '{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}';
 const at3 = (x, y, z = 0) => `{1,0,0,${x}}{0,1,0,${y}}{0,0,1,${z}}{0,0,0,1}`;
@@ -178,7 +180,7 @@ const rgb = (offset) => ['Red', 'Green', 'Blue'].map((c, i) => ({
 // range gets the name of what it moves there (names(slot), null = nothing), as
 // the function and as a set, so the encoder's value reads it too. Function names
 // must be unique on a channel, so each carries its visual.
-const SELECT = 'Body_Visual'; // the DMX channel of Visual select: geometry_attribute
+const SELECT = 'Body_Bd06Visual'; // the DMX channel of Visual select: geometry_attribute
 function perVisual(plain, attribute, slots, names, opts = {}) {
   const span = slots[0] ? slots[0].value : 5;
   const end = slots.length ? slots[slots.length - 1].value + span - 1 : 255;
@@ -199,29 +201,29 @@ function perVisual(plain, attribute, slots, names, opts = {}) {
 function backdropFixture({ slots, shapes, wall, cols, count }) {
   const onOff = (off, on) => [set(off, 0), set(on, 128)];
   const control = [
-    { offset: 1, functions: [fn('GO', 'GO', 0, { sets: onOff('Rest', 'GO') })] },
-    { offset: 2, functions: [fn('BACK', 'BACK', 0, { sets: onOff('Rest', 'BACK') })] },
+    { offset: 1, functions: [fn('GO', 'Bd01GO', 0, { sets: onOff('Rest', 'GO') })] },
+    { offset: 2, functions: [fn('BACK', 'Bd02BACK', 0, { sets: onOff('Rest', 'BACK') })] },
     { offset: 3, functions: [fn('Brightness', 'Dimmer', 0, { sets: [set('Closed', 0), set('Open', 255)] })] },
-    { offset: 4, functions: [fn('Blackout', 'Blackout', 0, { sets: onOff('Off', 'Blackout') })] },
+    { offset: 4, functions: [fn('Blackout', 'Bd03Blackout', 0, { sets: onOff('Off', 'Blackout') })] },
   ];
   const cellsAt = 17;
   const full = [
     ...control,
-    { offset: 5, functions: [fn('Wall', 'Wall', 0, { sets: wall.map((w, i) => set(w, i * 64)) })] },
+    { offset: 5, functions: [fn('Wall', 'Bd04Wall', 0, { sets: wall.map((w, i) => set(w, i * 64)) })] },
     ...rgb(6),
-    { offset: 9, functions: [fn('Visual', 'Visual', 0, { sets: [set('Keep', 0), ...slots.map((s) => set(s.name, s.value))] })] },
-    { offset: 10, functions: perVisual('Colour 2', 'Colour2', slots, (s) => s.colour2) },
-    { offset: 11, functions: [fn('Speed', 'VisualSpeed', 0, { sets: [set('Slow', 0), set('Fast', 255)] })] },
-    { offset: 12, functions: [fn('Visual strobe', 'VisualStrobe', 0, { phys: [0, 20], sets: [set('Open', 0), set('Strobe 1-20 Hz', 10)] })] },
+    { offset: 9, functions: [fn('Visual', 'Bd06Visual', 0, { sets: [set('Keep', 0), ...slots.map((s) => set(s.name, s.value))] })] },
+    { offset: 10, functions: perVisual('Colour 2', 'Bd05Colour2', slots, (s) => s.colour2) },
+    { offset: 11, functions: [fn('Speed', 'Bd07VisualSpeed', 0, { sets: [set('Slow', 0), set('Fast', 255)] })] },
+    { offset: 12, functions: [fn('Visual strobe', 'Bd12VisualStrobe', 0, { phys: [0, 20], sets: [set('Open', 0), set('Strobe 1-20 Hz', 10)] })] },
     ...[0, 1, 2].map((i) => ({
       offset: 13 + i,
-      functions: perVisual(`Control ${i + 1}`, `VisualControl${i + 1}`, slots, (s) => s.controls?.[i] ?? null),
+      functions: perVisual(`Control ${i + 1}`, `Bd${String(8 + i).padStart(2, '0')}VisualControl${i + 1}`, slots, (s) => s.controls?.[i] ?? null),
     })),
-    { offset: 16, functions: [fn('Shape', 'GridShape', 0, { sets: shapes.map((s, i) => set(s, i * 64)) })] },
-    { offset: cellsAt + count, functions: [fn('White strobe', 'WhiteStrobe', 0, { sets: [set('Off', 0), set('On', 1)] })] },
-    { offset: cellsAt + count + 1, functions: [fn('White rate', 'WhiteRate', 0, { phys: [1, 12] })] },
-    { offset: cellsAt + count + 2, functions: [fn('Black strobe', 'BlackStrobe', 0, { sets: [set('Off', 0), set('On', 1)] })] },
-    { offset: cellsAt + count + 3, functions: [fn('Black rate', 'BlackRate', 0, { phys: [1, 12] })] },
+    { offset: 16, functions: [fn('Shape', 'Bd11GridShape', 0, { sets: shapes.map((s, i) => set(s, i * 64)) })] },
+    { offset: cellsAt + count, functions: [fn('White strobe', 'Bd13WhiteStrobe', 0, { sets: [set('Off', 0), set('On', 1)] })] },
+    { offset: cellsAt + count + 1, functions: [fn('White rate', 'Bd14WhiteRate', 0, { phys: [1, 12] })] },
+    { offset: cellsAt + count + 2, functions: [fn('Black strobe', 'Bd15BlackStrobe', 0, { sets: [set('Off', 0), set('On', 1)] })] },
+    { offset: cellsAt + count + 3, functions: [fn('Black rate', 'Bd16BlackRate', 0, { phys: [1, 12] })] },
   ];
   const size = full.length + count;
   return description({
