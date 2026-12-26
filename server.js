@@ -729,6 +729,9 @@ app.patch('/api/library/:id', (req, res) => {
     if (!name) return res.status(400).json({ error: 'Name required' });
     patch.originalName = name;
   }
+  // A file dropped straight onto the cue list is cue-only (hidden in the library,
+  // deleted with its last cue). inLibrary: true keeps it in the library for good.
+  if (req.body.inLibrary === true && item.playlistOnly) patch.playlistOnly = false;
   if (req.body.folderId !== undefined && !item.builtin) { // built-in items stay out of folders
     const folderId = req.body.folderId || null;
     if (folderId && !s.folders.some((f) => f.id === folderId)) return res.status(404).json({ error: 'Folder not found' });

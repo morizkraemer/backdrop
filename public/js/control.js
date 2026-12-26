@@ -755,6 +755,8 @@ function renderInspector() {
   $('inspCue').textContent = `CUE Q${idx + 1}`;
   $('inspName').textContent = media?.originalName ?? '?';
   $('inspMeta').textContent = mediaMeta(media);
+  // Files dropped straight onto the cue list aren't in the library yet
+  $('inspSaveLib').hidden = !media?.playlistOnly;
   renderStage(cue, media);
   setSegment(segDisplay, st.displayMode ?? 'fill');
 
@@ -1573,6 +1575,17 @@ $('inspRemove').addEventListener('click', () => {
   api('DELETE', `/playlist/${id}`);
 });
 $('inspClose').addEventListener('click', () => selectCue(null));
+$('inspSaveLib').addEventListener('click', () => {
+  const cue = state.playlist.find((c) => c.id === selectedCueId);
+  const media = cue && getMedia(cue.mediaId);
+  if (!media?.playlistOnly) return;
+  // Lands in the folder the library is showing, like an upload would
+  const folderId = currentFolderId && getFolder(currentFolderId) ? currentFolderId : null;
+  api('PATCH', `/library/${media.id}`, { inLibrary: true, folderId })
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then(() => toast(folderId ? `Saved to library in ${getFolder(folderId).name}` : 'Saved to library'))
+    .catch(() => toast('Could not save to library'));
+});
 
 // --- Phone uploads (QR code for the upload-only page) ---
 
