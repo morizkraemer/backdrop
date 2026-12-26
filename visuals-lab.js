@@ -160,6 +160,20 @@ function createVisualsLab({ config, mpv, takeScreen, broadcast }) {
     return list().map((v, i) => ({ value: (i + 1) * DMX_SLOT, id: v.id, name: v.name }));
   }
 
+  // slots with what the desk's Control 1-3 and Colour channels move on each
+  // visual (their slider names), for the GDTF fixture's per-visual names
+  function deskSlots() {
+    const all = list();
+    return slots().map((s, i) => {
+      const v = all[i];
+      const label = (name) => {
+        const p = name && v.params.find((x) => x.name === name);
+        return p ? p.desc || p.name : null;
+      };
+      return { ...s, controls: controlsFor(v).map(label), colour2: label(secondColour(v)) };
+    });
+  }
+
   // The sliders Control 1-3 move for a visual: as set in the lab, else its defaults
   function controlsFor(v) {
     const names = v.params.map((p) => p.name);
@@ -507,6 +521,7 @@ function createVisualsLab({ config, mpv, takeScreen, broadcast }) {
   return {
     router,
     DMX_FUNCTIONS,
+    deskSlots,
     applyDmx,
     resetDmx,
     release,

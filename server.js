@@ -1604,7 +1604,7 @@ app.get('/api/dmx/backdrop.gdtf', (req, res) => {
   res.attachment('backdrop@backdrop.gdtf');
   res.type('application/zip');
   res.send(gdtf.gdtf(gdtf.backdropFixture({
-    slots: lab.slots(), shapes: gridShapes, wall: fixture.WALL_NAMES, cols: gridCols, count: gridCells,
+    slots: lab.deskSlots(), shapes: gridShapes, wall: fixture.WALL_NAMES, cols: gridCols, count: gridCells,
   })));
 });
 app.get('/api/dmx/dot2/:mode.xml', (req, res) => {
