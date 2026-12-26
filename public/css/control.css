@@ -1872,6 +1872,17 @@ body.cue-touch-dragging {
   background: #1a2f22;
 }
 
+.btn-save-lib {
+  height: 44px;
+  border-radius: 8px;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.btn-save-lib[hidden] {
+  display: none;
+}
+
 /* Upload progress */
 
 .uploads {
