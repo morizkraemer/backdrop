@@ -51,29 +51,29 @@ Up to December 2026 backdrop was four fixtures (Control 4, Visuals 10, Grid 20, 
 
 ### GDTF fixture type
 
-For desks that load GDTF (grandMA3, onPC included, and most current desks and visualisers), the DMX menu links `/api/dmx/backdrop.gdtf` (manufacturer "backdrop", fixture "backdrop", modes "Full 36ch" and "Basic 4ch"). Download it again after adding visuals, so the names stay current. The Grid cells are 16 geometries (subfixtures) Cell 1-16. The dot2 can't load GDTF; it has its own files below.
+For desks that load GDTF (grandMA3, onPC included, and most current desks and visualisers), the DMX menu links `/api/dmx/backdrop.gdtf` (manufacturer "backdrop", fixture "backdrop", modes "Full 36ch" and "Basic 4ch"). Download it again after adding visuals or changing a visual's Desk faders, so the names stay current. The Grid cells are 16 geometries (subfixtures) Cell 1-16. The dot2 can't load GDTF; it has its own files below.
 
-| Ch | GDTF attribute | Function |
-|---|---|---|
-| 1 | Control1 (sets Rest / GO) | GO |
-| 2 | Control2 (sets Rest / BACK) | BACK |
-| 3 | Dimmer | Brightness |
-| 4 | Control3 (sets Off / Blackout) | Blackout |
-| 5 | Control4 (sets backdrop, Cues, Visuals, Grid) | Wall |
-| 6-8 | ColorAdd_R, _G, _B | Red, green, blue |
-| 9 | Effects1 (one set per visual, 0 = Keep) | Visual select |
-| 10 | Effects1Adjust4 | Colour (second colour) |
-| 11 | Effects1Rate | Speed |
-| 12 | Shutter1, Shutter1Strobe from 10 (1-20 Hz) | Visual strobe |
-| 13-15 | Effects1Adjust1-3 | Control 1-3 |
-| 16 | Effects2 (sets Square, Circle, Triangle, Fresnel) | Shape |
-| 17-32 | Dimmer of geometries Cell 1-16 | Cell 1-16 |
-| 33 | Shutter2 | White strobe |
-| 34 | Shutter2Strobe (1-12 Hz) | White strobe rate |
-| 35 | Shutter3 | Black strobe |
-| 36 | Shutter3Strobe (1-12 Hz) | Black strobe rate |
+Every function has its own attribute, named for what it does, so the encoders read GO, Wall, Visual, Speed and so on, and the feature groups put them on these pages:
 
-GO, BACK, Blackout and Wall sit on Control attributes and the strobes on Shutter, so a desk's "Full" or grand master never fires them; it only moves Brightness and the Grid cells. Home and storing every attribute still touch them, so on one fixture take care with those: storing only the attributes you mean (e.g. Visual select alone) keeps the rest out of a cue.
+| Page (feature group) | Ch | Attribute | Function |
+|---|---|---|---|
+| Control | 1, 2 | GO, BACK (sets Rest / GO, Rest / BACK) | GO, BACK |
+| Control | 4 | Blackout (sets Off / Blackout) | Blackout |
+| Control | 5 | Wall (sets backdrop, Cues, Visuals, Grid) | Wall |
+| Dimmer | 3 | Dimmer | Brightness |
+| Dimmer | 17-32 | Dimmer of geometries Cell 1-16 | Grid cells |
+| Color | 6-8 | ColorAdd_R, _G, _B | Red, green, blue |
+| Color | 10 | Colour 2 | Second colour or colour spread |
+| Video | 9 | Visual (one set per visual, 0 = Keep) | Visual select |
+| Video | 11 | Speed | Speed |
+| Video | 13-15 | Control 1-3 | Control 1-3 |
+| Video | 16 | Shape (sets Square, Circle, Triangle, Fresnel) | Grid shape |
+| Beam | 12 | Visual strobe | Visual strobe |
+| Beam | 33-36 | White strobe, White rate, Black strobe, Black rate | Strobe |
+
+**Control 1-3 and Colour 2 are named per visual.** Each has one channel function per visual (GDTF ModeMaster on Visual select), named for the slider it moves there, e.g. "Bands · Marble". When Visual select changes, the desk switches to that visual's function: on a grandMA3 the encoder's function list and its value line show the name. On Keep they're plain Control 1-3.
+
+Only Brightness and the Grid cells are on Dimmer, so a desk's "Full" or grand master never fires GO, BACK, Blackout, Wall or the strobes. Home and storing every attribute still touch them, so on one fixture take care with those: storing only the attributes you mean (e.g. Visual alone) keeps the rest out of a cue.
 
 ### dot2 fixture types
 
