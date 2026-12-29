@@ -10,6 +10,7 @@ const config = require('./config');
 const { MpvController } = require('./mpv-controller');
 const { createStateManager } = require('./state');
 const { analyzeMedia, probeAudio, removeThumbnail } = require('./media-info');
+const { limitImage } = require('./image-limit');
 const { createMatrix } = require('./hdmi-matrix');
 const { listenArtNet } = require('./artnet');
 const { listenSacn } = require('./sacn');
@@ -160,11 +161,12 @@ function getMediaType(filename) {
   return IMAGE_EXT.includes(ext) ? 'image' : 'video';
 }
 
-// EPS uploads become PNGs (eps.js); anything else is kept as uploaded.
-// Resolves to the stored { filename, size }.
+// EPS uploads become PNGs (eps.js), and huge stills are scaled down
+// (image-limit.js); anything else is kept as uploaded. Resolves to the stored
+// { filename, size }.
 async function storeUpload(filename, size) {
-  if (!isEps(filename)) return { filename, size };
-  return convertEps(config.uploadsDir, filename);
+  const stored = isEps(filename) ? await convertEps(config.uploadsDir, filename) : { filename, size };
+  return limitImage(config.uploadsDir, stored.filename, stored.size);
 }
 
 function sanitizeFilename(name) {
@@ -498,10 +500,20 @@ highlights.start();
   state.updateState({ highlightOnWall: null });
 }
 
-// Backfill thumbnails for media uploaded before thumbnails existed, and whether
-// older videos have sound, one at a time
+// Backfill for media uploaded before these existed, one at a time: huge stills
+// scaled down, thumbnails, and whether older videos have sound
 (async () => {
   for (const item of state.getState().library) {
+    if (item.type === 'image' && !item.builtin) {
+      const { size } = await limitImage(config.uploadsDir, item.filename, item.size);
+      if (size !== item.size) {
+        state.updateState((s) => ({
+          ...s,
+          library: s.library.map((m) => (m.id === item.id ? { ...m, size } : m)),
+        }));
+        broadcastState();
+      }
+    }
     if (!item.thumb) await enrichMedia(item);
     else if (item.type === 'video' && item.hasAudio === undefined) {
       const hasAudio = await probeAudio(config.uploadsDir, item);
