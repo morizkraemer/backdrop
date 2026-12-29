@@ -69,6 +69,7 @@
       <button type="button" class="btn-led" id="btnWall" aria-expanded="false" aria-controls="wallPopover" title="LED wall: source and brightness">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
         <span id="wallText">Wall</span>
+        <span id="wallTextShort" class="phone-only">Wall</span>
       </button>
       <div class="menu-popover" id="wallPopover" hidden>
         <section class="menu-section" id="hdmi" hidden>
@@ -333,8 +334,14 @@
     $('wallMenu').hidden = wallSource == null && wallLed == null;
     $('btnWall').classList.toggle('external', wallExternal);
     const parts = [wallSource, wallLed].filter(Boolean);
-    $('wallText').textContent = parts.length && parts.every((t) => t.endsWith('offline')) ? 'Wall offline'
-      : parts.join(' · ') || 'Wall';
+    const offline = parts.length && parts.every((t) => t.endsWith('offline'));
+    $('wallText').textContent = offline ? 'Wall offline' : parts.join(' · ') || 'Wall';
+    // Phones have room for a few letters: the brightness while the wall shows
+    // backdrop, the source name when it shows something else
+    $('wallTextShort').textContent = offline ? 'Offline'
+      : wallExternal ? wallSource
+      : wallLed && !wallLed.endsWith('offline') ? wallLed
+      : wallSource || 'Wall';
   }
 
   menu('wallMenu', () => { renderHdmi(); renderLed(); });
