@@ -27,9 +27,29 @@
   box-sizing: border-box;
 }
 
+/* The pages are exactly one screen tall and their panes scroll on their own,
+   so the page itself never needs to move. Stops the rubber-band drag of the
+   whole page, most visible in the installed phone app. */
 html,
 body {
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Scrolling panes stop at their ends instead of handing the drag on to the
+   page (sideways too, so a swipe on the highlights doesn't go back a page) */
+.workspace,
+.cue-list,
+.library-list,
+.inspector,
+.menu-popover,
+.dmx-popover,
+.lib-menu,
+.qr-dialog,
+.hl-items,
+.lab-main {
+  overscroll-behavior: contain;
 }
 
 body {
